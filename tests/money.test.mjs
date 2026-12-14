@@ -8,5 +8,6 @@ test("compares decimal values exactly despite display formatting", () => {
   assert.equal(cents("999999999999999999.99"), 99999999999999999999n);
 });
 test("rejects precision loss and invalid amounts", () => {
-  for (const value of ["1.001", "-2", "1e4", "abc"]) assert.throws(() => cents(value));
+  for (const value of ["1.001", "-2", "1e4", "abc"])
+    assert.throws(() => cents(value));
 });

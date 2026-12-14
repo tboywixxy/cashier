@@ -8,10 +8,17 @@ export async function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
       cookies: {
-        getAll() { return store.getAll(); },
+        getAll() {
+          return store.getAll();
+        },
         setAll(items: Parameters<SetAllCookies>[0]) {
-          try { items.forEach(({ name, value, options }) => store.set(name, value, options)); }
-          catch { /* Server Components cannot set cookies; proxy refreshes them. */ }
+          try {
+            items.forEach(({ name, value, options }) =>
+              store.set(name, value, options),
+            );
+          } catch {
+            /* Server Components cannot set cookies; proxy refreshes them. */
+          }
         },
       },
     },
