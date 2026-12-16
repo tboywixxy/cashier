@@ -1,10 +1,12 @@
-import Link from "next/link";
 import { useId } from "react";
+import Image from "next/image";
+import { CustomSelect } from "@/components/custom-select";
+import { Toast } from "@/components/toast";
+import { ExportLinks as ExportLinksClient } from "@/components/export-links";
 export function Brand() {
   return (
-    <div className="brand">
-      <span className="brandmark">CR</span>
-      <span>Cashier Records</span>
+    <div className="brand brand-graphic">
+      <Image src="/brand/e-dollar-full.png" alt="E-Dollar Group" width={360} height={120} priority />
     </div>
   );
 }
@@ -15,15 +17,7 @@ export function Notice({
   error?: string;
   success?: string;
 }) {
-  return error ? (
-    <div role="alert" className="banner error">
-      {error}
-    </div>
-  ) : success ? (
-    <div role="status" className="banner success">
-      {success}
-    </div>
-  ) : null;
+  return <Toast key={`${error ?? ""}:${success ?? ""}`} error={error} success={success} />;
 }
 export function Badge({
   children,
@@ -111,51 +105,20 @@ export function Select({
   required?: boolean;
   defaultValue?: string;
 }) {
-  const id = useId();
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        name={name}
-        required={required}
-        defaultValue={defaultValue ?? ""}
-      >
-        <option value="" disabled>
-          Choose…
-        </option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </div>
+    <CustomSelect
+      key={`${name}:${defaultValue ?? ""}`}
+      label={label}
+      name={name}
+      options={options}
+      defaultValue={defaultValue}
+      required={required}
+    />
   );
 }
 export function Empty({ text }: { text: string }) {
   return <div className="empty">{text}</div>;
 }
 export function ExportLinks() {
-  return (
-    <div className="inline">
-      {[
-        "fundings",
-        "receipts",
-        "allocations",
-        "acknowledgements",
-        "daily_reports",
-        "report_lines",
-        "corrections",
-      ].map((table) => (
-        <Link
-          className="btn secondary small"
-          key={table}
-          href={`/api/export?table=${table}`}
-        >
-          {table.replaceAll("_", " ")} CSV
-        </Link>
-      ))}
-    </div>
-  );
+  return <ExportLinksClient />;
 }

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { setPassword } from "@/app/auth-actions";
 import { Brand, Notice } from "@/components/ui";
+import { PasswordInput } from "@/components/password-input";
 import { createClient } from "@/lib/supabase/server";
 export default async function SetPassword({
   searchParams,
@@ -22,28 +23,20 @@ export default async function SetPassword({
         <p className="muted">Use at least 12 characters.</p>
         <Notice error={params.error} />
         <form action={setPassword}>
-          <div>
-            <label htmlFor="password">New password</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              minLength={12}
-              autoComplete="new-password"
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="confirm_password">Confirm password</label>
-            <input
-              id="confirm_password"
-              name="confirm_password"
-              type="password"
-              minLength={12}
-              autoComplete="new-password"
-              required
-            />
-          </div>
+          <PasswordInput
+            id="password"
+            name="password"
+            label="New password"
+            minLength={12}
+            autoComplete="new-password"
+          />
+          <PasswordInput
+            id="confirm_password"
+            name="confirm_password"
+            label="Confirm password"
+            minLength={12}
+            autoComplete="new-password"
+          />
           <button className="btn">Save password</button>
         </form>
       </div>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { signIn } from "@/app/auth-actions";
 import { Brand, Notice } from "@/components/ui";
+import { PasswordInput } from "@/components/password-input";
 export default async function Login({
   searchParams,
 }: {
@@ -25,16 +26,12 @@ export default async function Login({
               required
             />
           </div>
-          <div>
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-          </div>
+          <PasswordInput
+            id="password"
+            name="password"
+            label="Password"
+            autoComplete="current-password"
+          />
           <button className="btn">Sign in</button>
         </form>
         <p className="tiny">

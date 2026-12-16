@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { NavigationProgress } from "@/components/navigation-progress";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Cashier Records",
+  title: "E-Dollar Group | Cashier Records",
   description: "Daily cashier records for teams",
 };
 export default function RootLayout({
@@ -10,7 +12,10 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <Suspense fallback={null}><NavigationProgress /></Suspense>
+        {children}
+      </body>
     </html>
   );
 }

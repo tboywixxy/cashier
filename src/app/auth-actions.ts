@@ -5,13 +5,17 @@ import { createClient } from "@/lib/supabase/server";
 import { email, errorMessage, required } from "@/lib/validation";
 
 export async function signIn(form: FormData) {
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email: email(form.get("email")),
-    password: required(form.get("password"), "Password", 200),
-  });
-  if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
-  await supabase.rpc("touch_profile");
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email(form.get("email")),
+      password: required(form.get("password"), "Password", 200),
+    });
+    if (error) throw error;
+    await supabase.rpc("touch_profile");
+  } catch (error) {
+    redirect(`/login?error=${encodeURIComponent(errorMessage(error))}`);
+  }
   redirect("/dashboard");
 }
 export async function signOut() {
@@ -22,9 +26,10 @@ export async function signOut() {
 export async function requestReset(form: FormData) {
   try {
     const supabase = await createClient();
-    await supabase.auth.resetPasswordForEmail(email(form.get("email")), {
+    const { error } = await supabase.auth.resetPasswordForEmail(email(form.get("email")), {
       redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/confirm`,
     });
+    if (error) throw error;
   } catch (error) {
     redirect(
       `/forgot-password?error=${encodeURIComponent(errorMessage(error))}`,
