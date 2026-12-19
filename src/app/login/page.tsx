@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { signIn } from "@/app/auth-actions";
-import { Brand, Notice } from "@/components/ui";
+import { Brand } from "@/components/ui";
 import { PasswordInput } from "@/components/password-input";
+import { SubmitButton } from "@/components/submit-button";
 export default async function Login({
   searchParams,
 }: {
@@ -14,8 +15,8 @@ export default async function Login({
         <Brand />
         <h1>Welcome back</h1>
         <p className="muted">Sign in to your team’s daily records.</p>
-        <Notice error={params.error} />
-        <form action={signIn}>
+        {params.error && <div className="banner error" role="alert">{params.error}</div>}
+        <form action={signIn} data-managed-submit>
           <div>
             <label htmlFor="email">Email address</label>
             <input
@@ -32,7 +33,7 @@ export default async function Login({
             label="Password"
             autoComplete="current-password"
           />
-          <button className="btn">Sign in</button>
+          <SubmitButton pendingLabel="Signing in…">Sign in</SubmitButton>
         </form>
         <p className="tiny">
           <Link href="/forgot-password">Forgot password?</Link>

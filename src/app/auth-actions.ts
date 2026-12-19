@@ -1,9 +1,11 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { getActor } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthRedirectUrl } from "@/lib/app-url.mjs";
-import { email, errorMessage, required } from "@/lib/validation";
+import { email, errorMessage, InputError, required } from "@/lib/validation";
 
 export async function signIn(form: FormData) {
   try {
@@ -13,15 +15,19 @@ export async function signIn(form: FormData) {
       password: required(form.get("password"), "Password", 200),
     });
     if (error) throw error;
+    const { actor, accessError } = await getActor(supabase);
+    if (!actor) throw new InputError(accessError ?? "Please sign in again.");
     await supabase.rpc("touch_profile");
   } catch (error) {
     redirect(`/login?error=${encodeURIComponent(errorMessage(error))}`);
   }
+  revalidatePath("/", "layout");
   redirect("/dashboard");
 }
 export async function signOut() {
   const supabase = await createClient();
   await supabase.auth.signOut();
+  revalidatePath("/", "layout");
   redirect("/login");
 }
 export async function requestReset(form: FormData) {
@@ -58,5 +64,6 @@ export async function setPassword(form: FormData) {
   } catch (error) {
     redirect(`/set-password?error=${encodeURIComponent(errorMessage(error))}`);
   }
+  revalidatePath("/", "layout");
   redirect("/dashboard");
 }

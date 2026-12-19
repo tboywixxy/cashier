@@ -133,6 +133,8 @@ function passwordFixture(env = productionEnv, authenticated = true) {
   const calls = [];
   const actions = loadSource("src/app/auth-actions.ts", {
     "next/navigation": navigation,
+    "next/cache": { revalidatePath() {} },
+    "@/lib/auth": {},
     "@/lib/validation": validation,
     "@/lib/app-url.mjs": { getAuthRedirectUrl: () => getAuthRedirectUrl(env) },
     "@/lib/supabase/server": { createClient: async () => ({ auth: {
@@ -166,6 +168,105 @@ test("password setup requires a verified session, preserves metadata, and ends a
     await assert.rejects(invalid.actions.setPassword(formData(fields)), redirectsTo("/set-password?error="));
     assert.equal(invalid.calls.length, 0);
   }
+});
+
+const activeStaff = { id: "test-user", company_id: "existing-company", full_name: "Existing staff", email: "staff@example.com", role: "company_admin", active: true };
+
+function accessFixture({ profile = activeStaff, profileError = null, claims = { sub: activeStaff.id }, authError = null } = {}) {
+  const calls = [];
+  const client = {
+    auth: { async getClaims() { calls.push(["claims"]); return { data: { claims }, error: authError }; } },
+    from(table) {
+      calls.push(["table", table]);
+      return { select() { return { eq(column, value) {
+        calls.push(["filter", column, value]);
+        return { maybeSingle: async () => ({ data: profile, error: profileError }) };
+      } }; } };
+    },
+  };
+  const access = loadSource("src/lib/auth.ts", {
+    "next/navigation": navigation,
+    "@/lib/supabase/server": { createClient: async () => client },
+  });
+  return { access, client, calls };
+}
+
+test("dashboard access distinguishes missing sessions, missing staff, inactive staff, and failed profile reads", async () => {
+  const failures = [
+    [{ claims: null }, /session could not be verified/],
+    [{ authError: new Error("invalid token") }, /session could not be verified/],
+    [{ profile: null }, /no staff profile/],
+    [{ profile: { ...activeStaff, active: false } }, /account is inactive/],
+    [{ profileError: { code: "42501", message: "private database detail" } }, /couldn’t load your staff profile/],
+  ];
+  for (const [options, expected] of failures) {
+    const fixture = accessFixture(options);
+    const result = await fixture.access.getActor();
+    assert.equal(result.actor, null);
+    assert.match(result.accessError, expected);
+    assert.ok(!result.accessError.includes("private database detail"));
+    await assert.rejects(fixture.access.requireActor(), error => error instanceof Redirect && expected.test(new URL(error.destination, production).searchParams.get("error")));
+    if (options.claims === null || options.authError) assert.ok(!fixture.calls.some(([kind]) => kind === "table"));
+  }
+});
+
+test("active staff keep their company/role and existing role restrictions remain enforced", async () => {
+  for (const role of ["platform_admin", "company_admin", "confirmer", "cashier"]) {
+    const profile = { ...activeStaff, role, company_id: role === "platform_admin" ? null : activeStaff.company_id };
+    const fixture = accessFixture({ profile });
+    const result = await fixture.access.requireActor([role]);
+    assert.deepEqual(result.actor, profile);
+    assert.deepEqual(fixture.calls.find(([kind]) => kind === "filter"), ["filter", "id", activeStaff.id]);
+    await assert.rejects(fixture.access.requireActor([role === "cashier" ? "company_admin" : "cashier"]), /not available to your role/);
+  }
+});
+
+function signInFixture(options = {}) {
+  const fixture = accessFixture(options);
+  const events = [];
+  fixture.client.auth.signInWithPassword = async credentials => {
+    events.push(["signIn", credentials]);
+    return { error: options.signInError ?? null };
+  };
+  fixture.client.rpc = async name => { events.push(["rpc", name]); return { error: null }; };
+  fixture.client.auth.signOut = async () => { events.push(["signOut"]); return { error: null }; };
+  const actions = loadSource("src/app/auth-actions.ts", {
+    "next/navigation": navigation,
+    "next/cache": { revalidatePath: (...args) => events.push(["revalidate", ...args]) },
+    "@/lib/auth": fixture.access,
+    "@/lib/validation": validation,
+    "@/lib/app-url.mjs": { getAuthRedirectUrl: () => getAuthRedirectUrl(productionEnv) },
+    "@/lib/supabase/server": { createClient: async () => fixture.client },
+  });
+  return { ...fixture, actions, events };
+}
+
+test("successful staff login verifies the profile and invalidates cached auth routes before the dashboard", async () => {
+  const fixture = signInFixture();
+  await assert.rejects(fixture.actions.signIn(formData({ email: "Staff@example.com", password: "test-only-password" })), redirectsTo("/dashboard"));
+  assert.deepEqual(fixture.events, [["signIn", { email: "staff@example.com", password: "test-only-password" }], ["rpc", "touch_profile"], ["revalidate", "/", "layout"]]);
+  assert.ok(fixture.calls.some(([kind]) => kind === "filter"));
+});
+
+test("valid passwords without dashboard access produce a specific login error instead of a redirect loop", async () => {
+  for (const [options, expected] of [[{ profile: null }, /no staff profile/], [{ profile: { ...activeStaff, active: false } }, /inactive/], [{ profileError: { code: "42501" } }, /couldn’t load/], [{ claims: null }, /session could not be verified/]]) {
+    const fixture = signInFixture(options);
+    await assert.rejects(fixture.actions.signIn(formData({ email: "staff@example.com", password: "test-only-password" })), error => error instanceof Redirect && error.destination.startsWith("/login?error=") && expected.test(new URL(error.destination, production).searchParams.get("error")));
+    assert.ok(!fixture.events.some(([kind]) => kind === "rpc" || kind === "revalidate"));
+  }
+});
+
+test("invalid credentials remain a visible sign-in error and do not reach profile reads", async () => {
+  const fixture = signInFixture({ signInError: { code: "invalid_credentials", message: "Invalid login credentials" } });
+  await assert.rejects(fixture.actions.signIn(formData({ email: "staff@example.com", password: "test-only-password" })), error => error instanceof Redirect && /email or password is incorrect/.test(new URL(error.destination, production).searchParams.get("error")));
+  assert.equal(fixture.calls.length, 0);
+  assert.equal(fixture.events.length, 1);
+});
+
+test("sign out clears cached authentication routes", async () => {
+  const fixture = signInFixture();
+  await assert.rejects(fixture.actions.signOut(), redirectsTo("/login"));
+  assert.deepEqual(fixture.events, [["signOut"], ["revalidate", "/", "layout"]]);
 });
 
 test("the actual callback page scrubs tokens before SDK creation and handles a one-time code once", async () => {
