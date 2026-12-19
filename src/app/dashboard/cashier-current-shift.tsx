@@ -3,6 +3,7 @@ import { prepareDeviceShift, closeDeviceShift } from "@/app/actions";
 import { DeviceShiftOpening } from "@/components/device-shift-opening";
 import { ShiftReportForm, type BalanceLine } from "@/components/shift-report-form";
 import { TransferResponse } from "@/components/transfer-response";
+import { CashierReceivedList, type ReceivedTransfer } from "@/components/cashier-received-list";
 import { ConfirmForm } from "@/components/confirm-form";
 import { Badge, Card, Empty, Field } from "@/components/ui";
 import { formatAmount } from "@/lib/amount-format";
@@ -22,8 +23,8 @@ type Allocation = { id: string; device_shift_id: string | null; business_date: s
 
 const statusLabel: Record<string, string> = { assigned: "Opening needed", open: "In progress", closing_review: "Awaiting review", closed: "Reviewed", handover_review: "Opening review" };
 
-export async function CashierCurrentShift({ supabase, actor, testDate, testShift, assignmentId, step }: { supabase: Client; actor: Actor; testDate?: string; testShift?: "morning" | "night"; assignmentId?: string; step?: string }) {
-  const companyResult = await supabase.from("companies").select("timezone").eq("id", actor.company_id).single();
+export async function CashierCurrentShift({ supabase, actor, timezone, testDate, testShift, assignmentId, step }: { supabase: Client; actor: Actor; timezone?: string; testDate?: string; testShift?: "morning" | "night"; assignmentId?: string; step?: string }) {
+  const companyResult = timezone ? { data: { timezone }, error: null } : await supabase.from("companies").select("timezone").eq("id", actor.company_id).single();
   if (companyResult.error) throw companyResult.error;
   const day = testDate ?? businessToday(companyResult.data.timezone);
   const [shiftResult, assignmentResult, deviceResult, typeResult, allocationResult, ackResult, senderResult] = await Promise.all([
@@ -43,11 +44,13 @@ export async function CashierCurrentShift({ supabase, actor, testDate, testShift
   const allocations = (allocationResult.data ?? []) as Allocation[];
   const acknowledgements = (ackResult.data ?? []) as { allocation_id: string; status: string; created_at: string; note: string }[];
   const senders = (senderResult.data ?? []) as { allocation_id: string; sender_name: string }[];
-  const correctionResult = allocations.length ? await supabase.from("corrections_app").select("target_id,original_amount,corrected_amount,reason,created_at").eq("target_kind", "allocation").in("target_id", allocations.map((item) => item.id)).order("created_at", { ascending: false }).order("id", { ascending: false }) : { data: [], error: null };
+  const [correctionResult, events] = await Promise.all([
+    allocations.length ? supabase.from("corrections_app").select("target_id,original_amount,corrected_amount,reason,created_at").eq("target_kind", "allocation").in("target_id", allocations.map((item) => item.id)).order("created_at", { ascending: false }).order("id", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+    transferEvents(supabase, [], allocations.map((item) => item.id)),
+  ]);
   if (correctionResult.error) throw correctionResult.error;
   const corrections = (correctionResult.data ?? []) as { target_id: string; original_amount: string; corrected_amount: string; reason: string; created_at: string }[];
   const effectiveAmount = (item: Allocation) => corrections.find((correction) => correction.target_id === item.id)?.corrected_amount ?? item.amount;
-  const events = await transferEvents(supabase, [], allocations.map((item) => item.id));
   const transferStatus = (item: Allocation) => {
     const legacy = acknowledgements.find((ack) => ack.allocation_id === item.id);
     return legacy ? legacy.status === "received" ? "Confirmed" : "Problem reported" : transferState(events.events, events.reviews, "allocation", item.id).status;
@@ -104,10 +107,34 @@ export async function CashierCurrentShift({ supabase, actor, testDate, testShift
   const reportCorrectionResult = reportLines.length ? await supabase.from("device_report_corrections_app").select("line_id,corrected_amount").in("line_id", reportLines.map((line) => line.id)).order("created_at", { ascending: false }).order("id", { ascending: false }) : { data: [], error: null };
   if (reportCorrectionResult.error) throw reportCorrectionResult.error;
   const reportCorrections = (reportCorrectionResult.data ?? []) as { line_id: string; corrected_amount: string }[];
+  const receivedItems: ReceivedTransfer[] = confirmed.map((item) => {
+    const receiptEvents = events.events.filter((event) => event.allocation_id === item.id);
+    const legacy = acknowledgements.find((ack) => ack.allocation_id === item.id);
+    const itemCorrections = corrections.filter((correction) => correction.target_id === item.id);
+    const confirmation = legacy?.created_at ?? receiptEvents.find((event) => event.status === "confirmed")?.created_at;
+    return {
+      id: item.id,
+      type: types.find((type) => type.id === item.balance_type_id)?.name ?? "Balance",
+      amount: formatAmount(effectiveAmount(item)),
+      sender: senders.find((sender) => sender.allocation_id === item.id)?.sender_name ?? "the confirmer",
+      reference: item.reference,
+      sent: item.sent_at ? `${displayTime(item.sent_at, companyResult.data.timezone)} (${companyResult.data.timezone})` : "Not recorded",
+      date: displayDate(item.business_date),
+      deviceShift: `${deviceName} | ${period === "morning" ? "Morning" : "Night"}`,
+      timeIssue: transferTimeIssue(item.sent_at, confirmation),
+      notes: item.notes,
+      history: <ul className="cashier-received-history">
+        <li>Recorded {displayTime(item.created_at, companyResult.data.timezone)} ({companyResult.data.timezone})</li>
+        {legacy && <li>{legacy.status === "received" ? "Receipt confirmed" : "Problem reported"} {displayTime(legacy.created_at, companyResult.data.timezone)}{legacy.note && <> - {legacy.note}</>}</li>}
+        {receiptEvents.map((event) => <li key={event.id}>{event.status === "confirmed" ? "Receipt confirmed" : "Problem reported"} {displayTime(event.created_at, companyResult.data.timezone)}{event.reason && <> - {event.reason}</>}{events.reviews.filter((review) => review.response_id === event.id).map((review) => <p key={review.created_at}>Reviewed {displayTime(review.created_at, companyResult.data.timezone)}: {review.note}</p>)}</li>)}
+        {itemCorrections.map((correction, index) => <li key={index}>Amount corrected from {formatAmount(correction.original_amount)} to {formatAmount(correction.corrected_amount)} on {displayTime(correction.created_at, companyResult.data.timezone)} - {correction.reason}</li>)}
+      </ul>,
+    };
+  });
 
   return <div className="cashier-home">
     <header className="cashier-shift-heading">
-      <div><p className="eyebrow">{testDate ? "Selected test business date" : "Today's assigned shift"}: {displayDate(day)}</p><h1>{assignment || activeShift ? deviceName : "No shift assigned"}</h1><p>{period ? `${period === "morning" ? "Morning" : "Night"} shift` : "Ask your admin to assign a device shift."}</p></div>
+      <div className="cashier-shift-title"><h1>{assignment || activeShift ? deviceName : "No shift assigned"}</h1><p>{period ? `${period === "morning" ? "Morning" : "Night"} shift` : "Ask your admin to assign a device shift."}</p></div>
       {(assignment || activeShift) && <Badge tone="neutral">{activeShift ? statusLabel[activeShift.status] ?? activeShift.status : "Not started"}</Badge>}
     </header>
     {(assignment || activeShift) && <>
@@ -135,25 +162,7 @@ export async function CashierCurrentShift({ supabase, actor, testDate, testShift
       </Card>}
       {selectedStep === "received" && <Card title="Money received" description="Confirmed transfers received for this shift.">
         {activePending.length > 0 && <p className="cashier-pending-count">{activePending.length} transfer{activePending.length === 1 ? "" : "s"} awaiting confirmation. <Link href={stepUrl("confirm")}>Confirm transfers</Link></p>}
-        {confirmed.length ? <div className="cashier-received-list">{confirmed.map((item) => {
-          const receiptEvents = events.events.filter((event) => event.allocation_id === item.id);
-          const legacy = acknowledgements.find((ack) => ack.allocation_id === item.id);
-          const itemCorrections = corrections.filter((correction) => correction.target_id === item.id);
-          const confirmation = legacy?.created_at ?? receiptEvents.find((event) => event.status === "confirmed")?.created_at;
-          const timeIssue = transferTimeIssue(item.sent_at, confirmation);
-          return <article className="cashier-received-record" key={item.id}>
-            <div className="cashier-received-heading"><strong>{types.find((type) => type.id === item.balance_type_id)?.name ?? "Balance"} | {formatAmount(effectiveAmount(item))}</strong><Badge tone="neutral">Confirmed</Badge></div>
-            <p>From {senders.find((sender) => sender.allocation_id === item.id)?.sender_name ?? "the confirmer"}</p>
-            <dl className="cashier-received-meta"><div><dt>Reference</dt><dd>{item.reference || "Not provided"}</dd></div><div><dt>Sent</dt><dd>{item.sent_at ? <>{displayTime(item.sent_at, companyResult.data.timezone)} ({companyResult.data.timezone})</> : "Not recorded"}</dd></div><div><dt>Business date</dt><dd>{displayDate(item.business_date)}</dd></div><div><dt>Device and shift</dt><dd>{deviceName} | {period === "morning" ? "Morning" : "Night"}</dd></div></dl>
-            {timeIssue && <p className="form-warning">{timeIssue}</p>}
-            <details><summary>View transfer history</summary><ul className="cashier-received-history">
-              <li>Recorded {displayTime(item.created_at, companyResult.data.timezone)} ({companyResult.data.timezone})</li>
-              {legacy && <li>{legacy.status === "received" ? "Receipt confirmed" : "Problem reported"} {displayTime(legacy.created_at, companyResult.data.timezone)}{legacy.note && <> - {legacy.note}</>}</li>}
-              {receiptEvents.map((event) => <li key={event.id}>{event.status === "confirmed" ? "Receipt confirmed" : "Problem reported"} {displayTime(event.created_at, companyResult.data.timezone)}{event.reason && <> - {event.reason}</>}{events.reviews.filter((review) => review.response_id === event.id).map((review) => <p key={review.created_at}>Reviewed {displayTime(review.created_at, companyResult.data.timezone)}: {review.note}</p>)}</li>)}
-              {itemCorrections.map((correction, index) => <li key={index}>Amount corrected from {formatAmount(correction.original_amount)} to {formatAmount(correction.corrected_amount)} on {displayTime(correction.created_at, companyResult.data.timezone)} - {correction.reason}</li>)}
-            </ul>{item.notes && <p>Transfer note: {item.notes}</p>}</details>
-          </article>;
-        })}</div> : <Empty text="No confirmed allocations for this shift yet." />}
+        {receivedItems.length ? <CashierReceivedList items={receivedItems} /> : <Empty text="No confirmed allocations for this shift yet." />}
       </Card>}
       {selectedStep === "closing" && <div className="cashier-step-panel">
         {activeShift?.status === "open" ? <section className="card cashier-close-card">

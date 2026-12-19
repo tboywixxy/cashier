@@ -70,7 +70,7 @@ export async function CashierShiftsView({ supabase, actor, date, defaultDate }: 
   const handovers = await Promise.all(shifts.filter((shift) => shift.status === "assigned").map(async (shift) => ({ id: shift.id, result: await supabase.rpc("device_handover", { p_shift: shift.id }) })));
   for (const handover of handovers) if (handover.result.error) throw handover.result.error;
   return <div className="grid">
-    <form action="/dashboard" className="date-filter span12"><input type="hidden" name="tab" value="shifts" /><label htmlFor="cashier-shift-date">View shifts for date</label><input id="cashier-shift-date" name="date" type="date" defaultValue={selectedDate} required /><button className="btn secondary small">View shifts</button>{date && <Link href="/dashboard?tab=shifts&date=all">Recent shifts</Link>}</form>
+    <form action="/dashboard" className="date-filter span12"><input type="hidden" name="tab" value="shifts" /><label htmlFor="cashier-shift-date">View shifts for date</label><span className="date-action"><input id="cashier-shift-date" name="date" type="date" defaultValue={selectedDate} required /><button className="btn secondary small">View</button></span>{date && <Link href="/dashboard?tab=shifts&date=all">Recent shifts</Link>}</form>
     {shifts.length ? shifts.map((shift) => {
     const handoverResult = handovers.find((entry) => entry.id === shift.id)?.result;
     const handover = handoverResult?.data as { balance_type_id: string; previous_closing: string | null }[] | undefined;

@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Clock3 } from "lucide-react";
-import { Badge, Card, Empty } from "@/components/ui";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { Card, Empty } from "@/components/ui";
+import { ActivityList, type ActivityListItem } from "@/components/activity-list";
 import type { Actor } from "@/lib/auth";
-import { displayDate, displayTime } from "@/lib/format";
+import { displayDate, displayTime, localDayUtcRange } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { formatAmount } from "@/lib/amount-format";
 
@@ -81,6 +82,12 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
       return { title: `${editor} responded to money sent to a cashier`, subtitle: `${value(details, "status").replaceAll("_", " ")}${value(details, "note") ? ` · ${value(details, "note")}` : ""}`, meta: date, tone: "neutral" as const };
     case "staff.invited":
       return { title: `${editor} invited ${recipient || "a team member"}`, subtitle: value(details, "role").replaceAll("_", " "), meta: "", tone: "neutral" as const };
+    case "staff.deletion_requested":
+    case "company.deletion_requested":
+      return { title: `${editor} started deleting ${value(details, "name") || "an account"}`, subtitle: "Access blocked; sign-in account deletion pending", meta: "", tone: "warn" as const };
+    case "staff.deleted":
+    case "company.deleted":
+      return { title: `${editor} deleted ${value(details, "name") || "an account"}`, subtitle: "Financial history retained", meta: "", tone: "warn" as const };
     case "staff.deactivated":
     case "staff.reactivated":
       return { title: `${editor} ${event.action === "staff.deactivated" ? "deactivated" : "reactivated"} ${recipient || "a team member"}`, subtitle: "", meta: "", tone: "warn" as const };
@@ -101,14 +108,20 @@ export async function ActivityView({
   actor,
   page,
   cashierId,
+  historyHref,
+  date,
+  timezone: selectedTimezone,
 }: {
   supabase: Client;
   actor: Actor;
   page?: string;
   cashierId?: string;
+  historyHref?: string;
+  date?: string;
+  timezone?: string;
 }) {
   const pageNumber = /^\d+$/.test(page ?? "") ? Math.min(Number(page), 10000) : 0;
-  const pageSize = 50;
+  const pageSize = 15;
   const filterId = actor.role === "company_admin" && /^[0-9a-f-]{36}$/i.test(cashierId ?? "") ? cashierId : null;
   let query = supabase
     .from("audit_events")
@@ -116,6 +129,10 @@ export async function ActivityView({
     .order("created_at", { ascending: false })
     .range(pageNumber * pageSize, (pageNumber + 1) * pageSize - 1);
   query = actor.company_id ? query.eq("company_id", actor.company_id) : query.is("company_id", null);
+  if (date && selectedTimezone) {
+    const range = localDayUtcRange(date, selectedTimezone);
+    query = query.gte("created_at", range.start).lt("created_at", range.end);
+  }
   if (filterId) query = query.eq("affected_actor_id", filterId);
   if (actor.role === "cashier" || actor.role === "confirmer") query = query.in("action", staffActions);
   const [activityResult, companyResult, typesResult] = await Promise.all([
@@ -137,37 +154,36 @@ export async function ActivityView({
   const timezone = companyResult.data?.timezone ?? "Africa/Lagos";
   const typeNames = new Map((typesResult.data ?? []).map((type) => [type.id, type.name]));
   const filter = filterId ? `&cashier=${filterId}` : "";
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const pageHref = (target: number) => historyHref
+    ? `${historyHref}&page=${target}`
+    : `/dashboard/activity?page=${target}${filter}`;
+  const items: ActivityListItem[] = events.map((event) => ({
+    ...event,
+    ...description(event, actor, typeNames),
+    details: event.details ?? {},
+    time: displayTime(event.created_at, timezone),
+    actorName: value(event.details ?? {}, "actor_name") || (event.actor_id === actor.id ? "You" : "A team member"),
+    affectedName: value(event.details ?? {}, "affected_name"),
+  }));
 
   return (
-    <div className="grid">
-      <div className="span12 activity-heading">
-        <div><span className="eyebrow">RECORD HISTORY</span><h2>Activity and edits</h2><p>Every entry shows when it happened and who made the change. Corrections keep the original amount visible.</p></div>
-        {filterId && <Link className="btn secondary small" href="/dashboard/activity">Show all activity</Link>}
-      </div>
-      <Card title={filterId ? "Cashier activity" : "Recent activity"} description={`${total} recorded event${total === 1 ? "" : "s"} · newest first`} className="span12">
-        {events.length ? (
-          <ol className="activity-list">
-            {events.map((event) => {
-              const item = description(event, actor, typeNames);
-              return (
-                <li key={event.id} className="activity-item">
-                  <span className={`activity-dot ${item.tone}`} aria-hidden="true"><Clock3 size={16} /></span>
-                  <div><div className="activity-item-title"><strong>{item.title}</strong><Badge tone={item.tone}>{event.action === "record.corrected" ? "Edit" : "Recorded"}</Badge></div>{item.subtitle && <p>{item.subtitle}</p>}{item.meta && <small>{item.meta}</small>}
-                    {actor.role === "company_admin" && event.action === "device.shift_reviewed" && Boolean(event.details.balance_reviews) && typeof event.details.balance_reviews === "object" && !Array.isArray(event.details.balance_reviews) && <details><summary>Reviewed balances and notes</summary>{Object.entries(event.details.balance_reviews as Record<string, unknown>).map(([id, raw]) => { const review = raw && typeof raw === "object" ? raw as Details : {}; return <p key={id}>{typeNames.get(id) ?? "Balance"}: expected {String(review.expected ?? "unavailable")}, actual {String(review.actual ?? "unavailable")}{typeof review.note === "string" && review.note && ` — ${review.note}`}</p>; })}</details>}
-                    {actor.role === "company_admin" && event.action === "device.shift_review_reopened" && Array.isArray(event.details.previous_review) && <details><summary>Previous approval</summary>{event.details.previous_review.map((raw, index) => { const review = raw && typeof raw === "object" ? raw as Details : {}; const id = value(review, "balance_type_id"); return <p key={id || index}>{typeNames.get(id) ?? "Balance"}: expected {String(review.expected_closing ?? "unavailable")}, actual {String(review.actual_closing ?? "unavailable")}{typeof review.review_note === "string" && review.review_note && ` — ${review.review_note}`}</p>; })}</details>}
-                  </div>
-                  <time dateTime={event.created_at}>{displayTime(event.created_at, timezone)}</time>
-                </li>
-              );
-            })}
-          </ol>
-        ) : <Empty text={pageNumber ? "No more activity on this page." : "No activity has been recorded yet."} />}
-        {(pageNumber > 0 || (pageNumber + 1) * pageSize < total) && (
+    <div className={`grid activity-page${historyHref ? "" : " activity-page-standalone"}`}>
+      {filterId && <div className="span12 activity-heading"><Link className="btn secondary small" href="/dashboard/activity">Show all activity</Link></div>}
+      <Card title={filterId ? "Cashier activity" : "Recent activity"} description={`${total} recorded event${total === 1 ? "" : "s"} · newest first`} className="span12 activity-card">
+        <div className="activity-scroll" tabIndex={0} aria-label="Activity log entries">
+          {items.length ? <ActivityList items={items} typeNames={Object.fromEntries(typeNames)} />
+            : <Empty text={pageNumber ? "No more activity on this page." : "No activity has been recorded yet."} />}
+        </div>
+        <div className="activity-pagination-bar">
           <nav className="activity-pagination" aria-label="Activity pages">
-            {pageNumber > 0 ? <Link className="btn secondary small" href={`/dashboard/activity?page=${pageNumber - 1}${filter}`}><ArrowLeft size={15} /> Newer</Link> : <span />}
-            {(pageNumber + 1) * pageSize < total && <Link className="btn secondary small" href={`/dashboard/activity?page=${pageNumber + 1}${filter}`}>Older <ArrowRight size={15} /></Link>}
+            {pageNumber > 0 ? <Link className="btn secondary small activity-page-arrow" href={pageHref(pageNumber - 1)} aria-label="Previous page"><ArrowLeft size={17} /></Link>
+              : <button className="btn secondary small activity-page-arrow" type="button" disabled aria-label="Previous page"><ArrowLeft size={17} /></button>}
+            <span aria-live="polite">{pageNumber + 1} of {pageCount}</span>
+            {pageNumber + 1 < pageCount ? <Link className="btn secondary small activity-page-arrow" href={pageHref(pageNumber + 1)} aria-label="Next page"><ArrowRight size={17} /></Link>
+              : <button className="btn secondary small activity-page-arrow" type="button" disabled aria-label="Next page"><ArrowRight size={17} /></button>}
           </nav>
-        )}
+        </div>
       </Card>
     </div>
   );

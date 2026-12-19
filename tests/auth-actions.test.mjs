@@ -39,9 +39,10 @@ const formData = fields => {
 };
 const redirectsTo = path => error => error instanceof Redirect && error.destination.startsWith(path);
 
-function actionFixture(env = productionEnv, actorRole = "company_admin") {
+function actionFixture(env = productionEnv, actorRole = "company_admin", deletion = null) {
   const calls = [];
   const writes = [];
+  const filters = [];
   const actor = { id: "admin-id", company_id: "existing-company-id", full_name: "Existing admin", role: actorRole };
   const admin = {
     auth: { admin: {
@@ -51,6 +52,7 @@ function actionFixture(env = productionEnv, actorRole = "company_admin") {
     from(table) {
       const query = {
         select() { return query; }, eq() { return query; }, limit() { return query; },
+        is(...args) { filters.push([table, ...args]); return query; },
         insert(row) { writes.push({ table, row }); return query; },
         maybeSingle: async () => ({ data: null, error: null }),
         single: async () => ({ data: { id: "new-company-id" }, error: null }),
@@ -64,16 +66,91 @@ function actionFixture(env = productionEnv, actorRole = "company_admin") {
     "next/navigation": navigation,
     "@/lib/auth": { async requireActor(roles) {
       if (!roles.includes(actor.role)) throw new Error("This action is not available to your role");
-      return { actor };
+      return { actor, supabase: {} };
     } },
     "@/lib/supabase/admin": { createAdminClient: () => admin },
+    "@/lib/account-deletion": { getDeletionState: async () => deletion },
     "@/lib/app-url.mjs": { getAuthRedirectUrl: () => getAuthRedirectUrl(env) },
     "@/lib/validation": validation,
     "@/lib/format": {}, "@/lib/cashier-allocations": {},
     "@/lib/money.mjs": {}, "@/lib/admin-transfer-filter.mjs": {},
   }, env);
-  return { actions, calls, writes, actor };
+  return { actions, calls, writes, actor, filters };
 }
+
+test("new invitations exclude completed deletion tombstones without changing company or role", async () => {
+  const fixture = actionFixture(productionEnv, "company_admin", { staff: [], companies: [] });
+  await assert.rejects(fixture.actions.inviteStaff(formData({ email: "old@example.com", full_name: "Returning staff", role: "cashier" })), redirectsTo("/dashboard/team?tab=invite&success="));
+  assert.deepEqual(fixture.filters, [["profiles", "auth_deleted_at", null]]);
+  assert.equal(fixture.writes.find(item => item.table === "profiles").row.role, "cashier");
+  assert.equal(fixture.writes.find(item => item.table === "profiles").row.company_id, fixture.actor.company_id);
+});
+
+test("deletion capability fallback handles only a missing migration, never permission or network errors", async () => {
+  const { getDeletionState } = loadSource("src/lib/account-deletion.ts");
+  for (const code of ["PGRST202", "42883"]) {
+    assert.equal(await getDeletionState({ rpc: async () => ({ error: { code } }) }), null);
+  }
+  for (const code of ["42501", "network_failure"]) {
+    await assert.rejects(getDeletionState({ rpc: async () => ({ error: { code } }) }));
+  }
+});
+
+test("deletion actions validate form and role, use caller JWT scope, and call Auth only after database authorization", async () => {
+  const userId = "00000000-0000-4000-8000-000000000001";
+  const targetId = "00000000-0000-4000-8000-000000000002";
+  function fixture(role = "company_admin", { denied = false, completed = true, failure = false } = {}) {
+    const calls = [];
+    const actions = loadSource("src/app/account-actions.ts", {
+      "next/cache": { revalidatePath(...args) { calls.push(["revalidate", ...args]); } },
+      "next/navigation": navigation,
+      "@/lib/auth": { async requireActor(roles) {
+        if (!roles.includes(role)) throw new Error("not allowed");
+        return { actor: { id: userId, role }, supabase: { async rpc(...args) {
+          calls.push(["request", ...args]);
+          return denied ? { error: { code: "42501" } } : { data: { id: "saved-request", user_ids: [targetId] }, error: null };
+        } } };
+      } },
+      "@/lib/supabase/admin": { createAdminClient() { calls.push(["service"]); return "server-client"; } },
+      "@/lib/delete-auth-accounts.mjs": { async deleteAuthAccounts(admin, request) {
+        calls.push(["delete", admin, request]);
+        if (failure) throw new Error("private provider detail");
+        return completed;
+      } },
+      "@/lib/validation": validation,
+    });
+    return { ...actions, calls };
+  }
+  const fields = { kind: "staff", target_id: targetId, expected_id: targetId, confirmation: "staff@example.test" };
+  for (const role of ["cashier", "confirmer"]) {
+    const f = fixture(role);
+    await assert.rejects(f.deleteAccount({}, formData(fields)), /not allowed/);
+    assert.equal(f.calls.length, 0);
+  }
+  for (const changes of [{ kind: "company" }, { target_id: "invalid" }, { expected_id: "invalid" }, { confirmation: "" }]) {
+    const f = fixture();
+    assert.ok((await f.deleteAccount({}, formData({ ...fields, ...changes }))).error);
+    assert.equal(f.calls.length, 0);
+  }
+  const denied = fixture("company_admin", { denied: true });
+  assert.ok((await denied.deleteAccount({}, formData(fields))).error);
+  assert.deepEqual(denied.calls.map(call => call[0]), ["request"]);
+  const good = fixture();
+  await assert.rejects(good.deleteAccount({}, formData(fields)), redirectsTo("/dashboard/team?tab=members&success="));
+  assert.deepEqual(good.calls.map(call => call[0]), ["request", "service", "delete", "revalidate"]);
+  assert.deepEqual(good.calls[0].slice(1), ["request_account_deletion", {
+    p_kind: "staff", p_target: targetId, p_confirmation: fields.confirmation, p_expected_ids: [targetId],
+  }]);
+  const platform = fixture("platform_admin");
+  await assert.rejects(platform.deleteAccount({}, formData({ ...fields, kind: "company" })), redirectsTo("/dashboard?tab=companies&success="));
+  for (const options of [{ completed: false }, { failure: true }]) {
+    const partial = fixture("company_admin", options);
+    const result = await partial.deleteAccount({}, formData(fields));
+    assert.equal(result.pending, true);
+    assert.match(result.error, /Access is blocked/);
+    assert.ok(!result.error.includes("private provider detail"));
+  }
+});
 
 test("cashier and confirmer invitations retain the actor's company, requested role, and audit metadata", async () => {
   for (const role of ["cashier", "confirmer", "company_admin"]) {

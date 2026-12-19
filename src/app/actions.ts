@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getDeletionState } from "@/lib/account-deletion";
 import { getAuthRedirectUrl } from "@/lib/app-url.mjs";
 import { businessToday } from "@/lib/format";
 import { cashierAllocationTotals } from "@/lib/cashier-allocations";
@@ -110,6 +111,15 @@ export async function setReconciliationExclusion(form: FormData) {
   }, destination);
 }
 
+export async function updateAdminProfile(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin", "platform_admin"]);
+    const fullName = required(form.get("full_name"), "Full name", 120);
+    if (fullName.length < 2) throw new InputError("Full name must have at least 2 characters.");
+    fail((await supabase.rpc("update_admin_profile", { p_full_name: fullName })).error);
+  }, "/dashboard/profile");
+}
+
 export async function createCompany(form: FormData) {
   await perform(async () => {
     const { actor } = await requireActor(["platform_admin"]);
@@ -202,7 +212,7 @@ export async function changeSubscription(form: FormData) {
 
 export async function inviteStaff(form: FormData) {
   await perform(async () => {
-    const { actor } = await requireActor(["company_admin"]);
+    const { actor, supabase } = await requireActor(["company_admin"]);
     const role = required(form.get("role"), "Role", 20);
     if (!["company_admin", "confirmer", "cashier"].includes(role))
       throw new Error("Invalid staff role");
@@ -210,8 +220,10 @@ export async function inviteStaff(form: FormData) {
     const name = required(form.get("full_name"), "Name", 120);
     const redirectTo = getAuthRedirectUrl();
     const admin = createAdminClient();
-    const { data: existing, error: existingError } = await admin.from("profiles")
-      .select("id").eq("company_id", actor.company_id).eq("email", staffEmail).maybeSingle();
+    const deletion = await getDeletionState(supabase);
+    let existingQuery = admin.from("profiles").select("id").eq("company_id", actor.company_id).eq("email", staffEmail);
+    if (deletion) existingQuery = existingQuery.is("auth_deleted_at", null);
+    const { data: existing, error: existingError } = await existingQuery.maybeSingle();
     fail(existingError);
     if (existing) throw new InputError("This person is already on your team.");
     const { error: historyError } = await admin.from("audit_events").select("affected_actor_id").limit(1);
@@ -251,7 +263,7 @@ export async function createTestInviteLink(
   _previous: TestInviteState,
   form: FormData,
 ): Promise<TestInviteState> {
-  const { actor } = await requireActor(["company_admin"]);
+  const { actor, supabase } = await requireActor(["company_admin"]);
   if (process.env.NODE_ENV !== "development")
     return { link: null, error: "Test links are available only while running the app locally." };
 
@@ -263,8 +275,10 @@ export async function createTestInviteLink(
     const name = required(form.get("full_name"), "Name", 120);
     const redirectTo = getAuthRedirectUrl();
     const admin = createAdminClient();
-    const { data: existing, error: existingError } = await admin.from("profiles")
-      .select("id").eq("company_id", actor.company_id).eq("email", staffEmail).maybeSingle();
+    const deletion = await getDeletionState(supabase);
+    let existingQuery = admin.from("profiles").select("id").eq("company_id", actor.company_id).eq("email", staffEmail);
+    if (deletion) existingQuery = existingQuery.is("auth_deleted_at", null);
+    const { data: existing, error: existingError } = await existingQuery.maybeSingle();
     fail(existingError);
     if (existing) throw new InputError("This person is already on your team.");
     const { error: historyError } = await admin.from("audit_events").select("affected_actor_id").limit(1);
@@ -391,6 +405,14 @@ export async function setTimezone(form: FormData) {
       ).error,
     );
   }, "/dashboard/settings?tab=timezone");
+}
+
+export async function detectCompanyTimezone(timezone: string) {
+  const { supabase } = await requireActor(["company_admin"]);
+  if (!timezone || timezone.length > 60) return;
+  const { error } = await supabase.rpc("detect_company_timezone", { p_timezone: timezone });
+  if (error) console.error("Company timezone detection failed", error);
+  else revalidatePath("/dashboard", "layout");
 }
 
 export async function uploadCompanyLogo(form: FormData) {

@@ -1,4 +1,5 @@
 import { signOut } from "@/app/auth-actions";
+import { Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
@@ -32,7 +33,8 @@ import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { DashboardRefresh } from "@/components/dashboard-refresh";
 import { businessToday } from "@/lib/format";
 import { cookies } from "next/headers";
-import { TestDayControls } from "@/components/test-day-controls";
+import { RoleDatePicker } from "@/components/role-date-picker";
+import { DetectCompanyTimezone } from "@/components/detect-company-timezone";
 
 export type AdminSection =
   "overview" | "cashiers" | "operations" | "team" | "settings" | "activity" | "profile" | "history";
@@ -80,7 +82,7 @@ async function DashboardPanels({
     if (section === "profile") {
       content = await ProfileView({ supabase, actor, companyName });
     } else if (section === "activity") {
-      content = await ActivityView({ supabase, actor, page, cashierId });
+      content = await ActivityView({ supabase, actor, page, cashierId, date: actor.role === "cashier" || actor.role === "confirmer" ? date : undefined, timezone: company?.timezone });
     } else if (section === "history" && actor.role === "cashier") {
       content = await CashierHistoryView({ supabase, actor, date, record });
     } else if (actor.role === "platform_admin") {
@@ -88,11 +90,11 @@ async function DashboardPanels({
         ? await PlatformEvents({ supabase })
         : await PlatformView({ supabase, tab: platformTab });
     } else if (actor.role === "company_admin") {
-      content = await AdminView({ supabase, actor, company, section, date: date ?? testDate, cashierId, search, tab, shift: shift ?? testShift, direction });
+      content = await AdminView({ supabase, actor, company, section, date: date ?? testDate, cashierId, search, page, tab, shift: shift ?? testShift, direction });
     } else if (actor.role === "confirmer") {
       content = await ConfirmerView({ supabase, actor, date: date ?? testDate, tab, testDate, testShift });
     } else {
-      content = await CashierView({ supabase, actor, date, tab, testDate, testShift, assignment, step });
+      content = await CashierView({ supabase, actor, company, date, tab, testDate, testShift, assignment, step });
     }
   } catch (error) {
     console.error("Dashboard records could not load", error);
@@ -145,12 +147,15 @@ export default async function DashboardScreen({
     }
   }
   const params = await searchParams;
-  const testing = process.env.NODE_ENV === "development";
-  const cookieStore = testing ? await cookies() : null;
-  const testDateValue = cookieStore?.get("cashier_test_date")?.value;
-  const testDate = testDateValue && /^\d{4}-\d{2}-\d{2}$/.test(testDateValue) && !Number.isNaN(Date.parse(`${testDateValue}T12:00:00Z`)) ? testDateValue : undefined;
-  const testShiftValue = cookieStore?.get("cashier_test_shift")?.value;
-  const testShift = testShiftValue === "morning" || testShiftValue === "night" ? testShiftValue : undefined;
+  const cookieDate = (actor.role === "confirmer" || actor.role === "cashier")
+    ? (await cookies()).get(`cashier_view_date_${actor.role}`)?.value : undefined;
+  const roleDate = (actor.role === "confirmer" || actor.role === "cashier") && company
+    ? cookieDate && /^\d{4}-\d{2}-\d{2}$/.test(cookieDate) && Number.isFinite(Date.parse(`${cookieDate}T12:00:00Z`)) && new Date(`${cookieDate}T12:00:00Z`).toISOString().slice(0, 10) === cookieDate ? cookieDate : businessToday(company.timezone)
+    : null;
+  const operationsDate = section === "operations" && company
+    ? (/^\d{4}-\d{2}-\d{2}$/.test(params.date ?? "") ? params.date! : businessToday(company.timezone))
+    : null;
+  const headerDate = operationsDate ?? roleDate;
   const title =
     section === "profile" ? "Your profile" : actor.role === "platform_admin"
       ? section === "activity" ? "Platform activity" : "Platform overview"
@@ -233,13 +238,16 @@ export default async function DashboardScreen({
           </span>
         </Link>}
     >
+        {actor.role === "company_admin" && company?.timezone_detected_at === null && <DetectCompanyTimezone companyId={company.id} />}
         <div className="dashboard-intro">
           <div className="dashboard-intro-left">
             <h2>{title}</h2>
-
+            {headerDate && <span className="dashboard-intro-date">{new Intl.DateTimeFormat("en-US", {
+              weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
+            }).format(new Date(`${headerDate}T12:00:00Z`))}</span>}
           </div>
           <div className="dashboard-header-actions">
-          {testing && <details className="cashier-test-controls"><summary>Test day</summary><TestDayControls today={company ? businessToday(company.timezone) : businessToday("UTC")} date={testDate ?? null} shift={testShift ?? "morning"} /></details>}
+          {roleDate && (actor.role === "confirmer" || actor.role === "cashier") && <RoleDatePicker date={roleDate} role={actor.role} />}
           <DashboardRefresh />
           <form action={signOut}>
             <button className="dashboard-signout" type="submit" aria-label="Sign out">
@@ -251,7 +259,8 @@ export default async function DashboardScreen({
         </div>
         <Notice error={params.error} success={params.success} noticeId={params.notice_id} />
         <RefreshOnReturn route={`/dashboard${section === "overview" ? "" : `/${section}`}?${new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string")).toString()}`} />
-        <DashboardPanels shift={params.shift} testDate={testDate} testShift={testShift}
+        <Suspense fallback={<p className="dashboard-loading" role="status">Loading dashboard records…</p>}>
+        <DashboardPanels shift={params.shift} testDate={roleDate ?? undefined}
             record={params.record}
             assignment={params.assignment}
             step={params.step}
@@ -259,7 +268,7 @@ export default async function DashboardScreen({
             supabase={supabase}
             actor={actor}
             section={section}
-            date={params.date}
+            date={roleDate ?? params.date}
             cashierId={params.cashier}
             search={params.q}
             page={params.page}
@@ -267,6 +276,7 @@ export default async function DashboardScreen({
             companyName={companyName}
             company={company}
           />
+        </Suspense>
     </DashboardShell>
   );
 }

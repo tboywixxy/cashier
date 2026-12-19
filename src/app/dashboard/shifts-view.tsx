@@ -21,8 +21,6 @@ type Assignment = { id: string; device_id: string; cashier_id: string; period: s
 type Balance = { shift_id: string; balance_type_id: string; previous_closing: string | null; opening_amount: string; opening_reason: string; expected_closing: string | null; actual_closing: string | null; opening_review_note: string; opening_reviewed_at: string | null; closing_review_note: string; closing_reviewed_at: string | null };
 type Type = { id: string; name: string };
 type Staff = { id: string; full_name: string; role: string; active: boolean };
-const shiftStatus: Record<string, string> = { assigned: "Not started", open: "In progress", closing_review: "Awaiting review", closed: "Reviewed", handover_review: "Opening review" };
-
 export async function ShiftsView({ supabase, actor, company, date, shift }: { supabase: Client; actor: Actor; company: Company; date?: string; shift?: string }) {
   const selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(date ?? "") ? date! : businessToday(company.timezone);
   const period = shift === "night" ? "night" : "morning";
@@ -53,41 +51,37 @@ export async function ShiftsView({ supabase, actor, company, date, shift }: { su
   const types = (typeResult.data ?? []) as Type[];
   const staff = (staffResult.data ?? []) as Staff[];
   const pending = (pendingResult.data ?? []) as Shift[];
-  const previousIds = shifts.flatMap((item) => item.previous_shift_id ? [item.previous_shift_id] : []);
-  const previousResult = previousIds.length ? await supabase.from("device_shifts").select("id,device_id,cashier_id,business_date,period,status,previous_shift_id,sequence_reason").in("id", previousIds) : { data: [], error: null };
-  if (previousResult.error) throw previousResult.error;
-  const previousShifts = (previousResult.data ?? []) as Shift[];
-  const balanceResult = shifts.length ? await supabase.from("device_shift_balances_app").select("shift_id,balance_type_id,previous_closing,opening_amount,opening_reason,expected_closing,actual_closing,opening_review_note,opening_reviewed_at,closing_review_note,closing_reviewed_at").in("shift_id", shifts.map((item) => item.id)) : { data: [], error: null };
-  if (balanceResult.error) throw balanceResult.error;
-  const balances = (balanceResult.data ?? []) as Balance[];
-  const [allocationResult, reportResult] = shifts.length ? await Promise.all([
+  const [balanceResult, allocationResult, reportResult, exclusionResult] = shifts.length ? await Promise.all([
+    supabase.from("device_shift_balances_app").select("shift_id,balance_type_id,previous_closing,opening_amount,opening_reason,expected_closing,actual_closing,opening_review_note,opening_reviewed_at,closing_review_note,closing_reviewed_at").in("shift_id", shifts.map((item) => item.id)),
     supabase.from("allocations_app").select("id,device_shift_id,balance_type_id,amount").in("device_shift_id", shifts.map((item) => item.id)),
     supabase.from("device_shift_reports").select("id,shift_id").in("shift_id", shifts.map((item) => item.id)),
-  ]) : [{ data: [], error: null }, { data: [], error: null }];
+    supabase.rpc("shift_exclusion_status", { p_shifts: shifts.map((item) => item.id) }),
+  ]) : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
+  if (balanceResult.error) throw balanceResult.error;
+  const balances = (balanceResult.data ?? []) as Balance[];
   if (allocationResult.error) throw allocationResult.error;
   if (reportResult.error) throw reportResult.error;
   const allocations = (allocationResult.data ?? []) as { id: string; device_shift_id: string; balance_type_id: string; amount: string }[];
-  const exclusionResult = shifts.length ? await supabase.rpc("shift_exclusion_status", { p_shifts: shifts.map((item) => item.id) }) : { data: [], error: null };
   const exclusionStatuses = (exclusionResult.data ?? []) as { shift_id: string; has_exclusions: boolean }[];
   const reports = (reportResult.data ?? []) as { id: string; shift_id: string }[];
   const lineResult = reports.length ? await supabase.from("device_shift_report_lines_app").select("id,report_id,label,amount").in("report_id", reports.map((item) => item.id)) : { data: [], error: null };
   if (lineResult.error) throw lineResult.error;
   const lines = (lineResult.data ?? []) as { id: string; report_id: string; label: string; amount: string }[];
-  const [lineTypesResult, acknowledgementResult, transferData] = await Promise.all([
+  const ids = [...allocations, ...lines].map((item) => item.id);
+  const [lineTypesResult, acknowledgementResult, transferData, reportCorrectionsResult, correctionResult] = await Promise.all([
     lines.length ? supabase.from("device_shift_report_lines").select("id,balance_type_id").in("id", lines.map((line) => line.id)) : Promise.resolve({ data: [], error: null }),
     allocations.length ? supabase.from("acknowledgements").select("allocation_id,status").in("allocation_id", allocations.map((allocation) => allocation.id)) : Promise.resolve({ data: [], error: null }),
     transferEvents(supabase, [], allocations.map((allocation) => allocation.id)),
+    lines.length ? supabase.from("device_report_corrections_app").select("line_id,corrected_amount,reason,author_id,created_at").in("line_id", lines.map((item) => item.id)).order("created_at", { ascending: false }).order("id", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+    ids.length ? supabase.from("corrections_app").select("target_id,corrected_amount").in("target_id", ids).order("created_at", { ascending: false }).order("id", { ascending: false }) : Promise.resolve({ data: [], error: null }),
   ]);
   if (lineTypesResult.error) throw lineTypesResult.error;
   if (acknowledgementResult.error) throw acknowledgementResult.error;
   const lineTypes = (lineTypesResult.data ?? []) as { id: string; balance_type_id: string | null }[];
   const acknowledgements = (acknowledgementResult.data ?? []) as { allocation_id: string; status: string }[];
-  const reportCorrectionsResult = lines.length ? await supabase.from("device_report_corrections_app").select("line_id,corrected_amount,reason,author_id,created_at").in("line_id", lines.map((item) => item.id)).order("created_at", { ascending: false }).order("id", { ascending: false }) : { data: [], error: null };
   if (reportCorrectionsResult.error) throw reportCorrectionsResult.error;
   const reportCorrections = (reportCorrectionsResult.data ?? []) as { line_id: string; corrected_amount: string; reason: string; author_id: string; created_at: string }[];
 
-  const ids = [...allocations, ...lines].map((item) => item.id);
-  const correctionResult = ids.length ? await supabase.from("corrections_app").select("target_id,corrected_amount").in("target_id", ids).order("created_at", { ascending: false }).order("id", { ascending: false }) : { data: [], error: null };
   if (correctionResult.error) throw correctionResult.error;
   const corrections = (correctionResult.data ?? []) as { target_id: string; corrected_amount: string }[];
   const effective = (entry: { id: string; amount: string }) => corrections.find((item) => item.target_id === entry.id)?.corrected_amount ?? entry.amount;
@@ -109,10 +103,8 @@ export async function ShiftsView({ supabase, actor, company, date, shift }: { su
 
   return <div className="grid">
     <div className="banner warn span12">Device shifts are being built. Do not use them for live records yet.</div>
-    <Card title={`Shifts awaiting review (${pending.length})`} description="Cashiers can start other dates while these are waiting. Select a shift to review its details.">
-      {pending.length ? <div className="stack">{pending.map((item) => <Link key={item.id} href={`/dashboard/operations?tab=shifts&date=${item.business_date}&shift=${item.period}`}>
-        {devices.find((device) => device.id === item.device_id)?.name ?? "Device"} · {item.business_date} {item.period} · {staff.find((person) => person.id === item.cashier_id)?.full_name ?? "Cashier"}
-      </Link>)}</div> : <p className="tiny">No shifts waiting for review.</p>}
+    <Card title="Assign or change cashier" description="Select a device and Morning or Night. No date is needed." action={pending.length === 1 ? <Link className="btn secondary small" href={`/dashboard/operations?tab=shifts&date=${pending[0].business_date}&shift=${pending[0].period}`}>Review {devices.find((device) => device.id === pending[0].device_id)?.name ?? "shift"} · {pending[0].business_date} {pending[0].period}</Link> : pending.length > 1 ? <details className="shift-review-menu"><summary className="btn secondary small">Shifts awaiting review ({pending.length})</summary><div className="shift-review-menu-list">{pending.map((item) => <Link key={item.id} href={`/dashboard/operations?tab=shifts&date=${item.business_date}&shift=${item.period}`}>{devices.find((device) => device.id === item.device_id)?.name ?? "Device"} · {item.business_date} {item.period} · {staff.find((person) => person.id === item.cashier_id)?.full_name ?? "Cashier"}</Link>)}</div></details> : undefined}>
+      <DeviceShiftAssignment devices={devices} staff={staff.filter((person) => person.role === "cashier" && person.active)} returnTo={`/dashboard/operations?tab=shifts&date=${selectedDate}&shift=${period}`} />
     </Card>
     {shifts.filter((item) => item.status === "handover_review" || item.status === "closing_review").map((item) => {
       const closingRows = reconciliation(item.id);
@@ -136,36 +128,17 @@ export async function ShiftsView({ supabase, actor, company, date, shift }: { su
         <ShiftReviewForm shiftId={item.id} returnTo={`/dashboard/operations?tab=shifts&date=${selectedDate}&shift=${period}`} rows={rows} blockedReason={blockedReason} hasExclusions={hasExclusions} />
       </Card>;
     })}
-    <Card title="Morning and night assignments" description="Choose the cashier for each device shift. The assignment stays in place until you change it; dates below are for viewing shift records.">
+    <Card title="Morning and night assignments" description="Choose the cashier for each device shift. The assignment stays in place until you change it.">
       <div className="tablewrap"><table className="table"><thead><tr><th>Device</th><th>Morning</th><th>Night</th></tr></thead><tbody>{devices.map((device) => <tr key={device.id}>
         <td><strong>{device.name}</strong></td>
         {(["morning", "night"] as const).map((slot) => <td key={slot}>{staff.find((person) => person.id === assignments.find((assignment) => assignment.device_id === device.id && assignment.period === slot)?.cashier_id)?.full_name ?? "Not assigned"}</td>)}
       </tr>)}</tbody></table></div>
       {!devices.length && <Empty text="No devices added yet." />}
     </Card>
-    <Card title="Assign or change cashier" description="Select a device and Morning or Night. No date is needed.">
-      <DeviceShiftAssignment devices={devices} staff={staff.filter((person) => person.role === "cashier" && person.active)} returnTo={`/dashboard/operations?tab=shifts&date=${selectedDate}&shift=${period}`} />
-    </Card>
-    <Card title="Device shifts">
-      <form action="/dashboard/operations" className="date-filter">
-        <input type="hidden" name="tab" value="shifts" /><input type="hidden" name="shift" value={period} />
-        <label htmlFor="device-date">View records for date</label><input id="device-date" name="date" type="date" defaultValue={selectedDate} required /><button className="btn secondary small">View shifts</button>
-      </form>
-      <div className="inline">
-        {(["morning", "night"] as const).map((item) => <Link key={item} className={`btn ${period === item ? "" : "secondary"} small`} href={`/dashboard/operations?tab=shifts&date=${selectedDate}&shift=${item}`}>{item === "morning" ? "Morning" : "Night"}</Link>)}
-      </div>
-      <div className="tablewrap"><table className="table"><thead><tr><th>Device</th><th>Cashier</th><th>Status</th><th>Earlier shift</th></tr></thead><tbody>
-        {devices.map((device) => { const current = shifts.find((item) => item.device_id === device.id); const previous = previousShifts.find((item) => item.id === current?.previous_shift_id); return <tr key={device.id}>
-          <td><strong>{device.name}</strong></td><td>{staff.find((person) => person.id === current?.cashier_id)?.full_name ?? "Not assigned"}</td><td><Badge tone={current ? "neutral" : "warn"}>{current ? shiftStatus[current.status] ?? current.status.replaceAll("_", " ") : "Not started"}</Badge>{current && balances.some((balance) => balance.shift_id === current.id && ((balance.opening_reviewed_at && balance.opening_review_note) || (balance.closing_reviewed_at && balance.closing_review_note))) && <details><summary>Review notes</summary>{balances.filter((balance) => balance.shift_id === current.id).map((balance) => <div key={balance.balance_type_id}><strong>{types.find((type) => type.id === balance.balance_type_id)?.name ?? "Balance"}</strong>{balance.opening_reviewed_at && balance.opening_review_note && <p>Opening: {balance.opening_review_note}</p>}{balance.closing_reviewed_at && balance.closing_review_note && <p>Closing: {balance.closing_review_note}</p>}</div>)}</details>}</td>
-          <td>{current ? <>{previous ? previous.business_date + " " + previous.period : "None linked"}{current.sequence_reason && <p className="tiny">Skipped shift: {current.sequence_reason}</p>}</> : "?"}</td>
-        </tr>; })}
-      </tbody></table></div>
-      {!devices.length && <Empty text="No devices added yet." />}
-    </Card>
     {reports.length > 0 && <Card title="Shift reports"><div className="tablewrap"><table className="table"><thead><tr><th>Device</th><th>Cashier</th><th>Reported amounts</th></tr></thead><tbody>{reports.map((report) => { const shift = shifts.find((item) => item.id === report.shift_id); return <tr key={report.id}><td>{devices.find((device) => device.id === shift?.device_id)?.name ?? "Device"}</td><td>{staff.find((person) => person.id === shift?.cashier_id)?.full_name ?? "?"}</td><td>{lines.filter((line) => line.report_id === report.id).map((line) => <div key={line.id}>{line.label}: {formatAmount(reportCorrections.find((correction) => correction.line_id === line.id)?.corrected_amount ?? line.amount)}
       <details><summary>Correction and history</summary>{reportCorrections.filter((correction) => correction.line_id === line.id).map((correction) => <p className="tiny" key={correction.created_at}>{formatAmount(correction.corrected_amount)} - {correction.reason} - {staff.find((person) => person.id === correction.author_id)?.full_name ?? "Admin"} - {displayTime(correction.created_at, company.timezone)}</p>)}
       {shift?.status === "closed" && <p className="form-warning">Correcting a reviewed report reopens the shift for review. The prior approval is kept in activity history.</p>}
       <ConfirmForm action={correctDeviceReportLine} message={shift?.status === "closed" ? "Record this correction and reopen the shift for review?" : "Record this correction?"} className="inline"><input type="hidden" name="return_to" value={`/dashboard/operations?tab=shifts&date=${selectedDate}&shift=${period}`} /><input type="hidden" name="line_id" value={line.id} /><Field label="Correct amount" name="amount" required /><Field label="Reason" name="reason" required /><button className="btn secondary small">Save correction</button></ConfirmForm></details></div>)}</td></tr>; })}</tbody></table></div></Card>}
-    <Card title="Add device"><form action={createDevice} className="inline"><Field label="Device name" name="name" required placeholder="Device 1" /><button className="btn secondary">Add device</button></form></Card>
+    <Card title="Add device"><form action={createDevice} className="device-add-form"><label htmlFor="new-device-name">Device name</label><span className="date-action"><input id="new-device-name" name="name" type="text" required placeholder="Device 1" /><button className="btn secondary">Add</button></span></form></Card>
   </div>;
 }

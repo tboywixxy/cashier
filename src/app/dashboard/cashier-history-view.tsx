@@ -85,7 +85,6 @@ export async function CashierHistoryView({ supabase, actor, date, record }: { su
 
   return <div className="cashier-history">
     <div className="cashier-history-head"><div><h1>Shift history</h1><p>Find an earlier shift and open it for full details.</p></div><Link href="/dashboard">My shift →</Link></div>
-    <form className="cashier-history-filter" action="/dashboard/history"><label htmlFor="history-date">Business date</label><input id="history-date" name="date" type="date" defaultValue={selectedDate} /><button className="btn secondary small">Filter</button>{selectedDate && <Link href="/dashboard/history">Clear</Link>}</form>
     {detail}
     <section className="card"><h2>Device shifts</h2>
       {shifts.length ? <div className="cashier-history-table"><div className="cashier-history-header"><span>Date</span><span>Device</span><span>Shift</span><span>Status</span><span></span></div>{shifts.map((shift) => <div className="cashier-history-row" key={shift.id}><span>{displayDate(shift.business_date)}</span><strong>{devices.find((device) => device.id === shift.device_id)?.name ?? "Device"}</strong><span>{shift.period === "morning" ? "Morning" : "Night"}</span><span>{labels[shift.status] ?? shift.status}</span><Link href={detailUrl(shift)}>View details</Link></div>)}</div> : <Empty text={selectedDate ? "No device shifts recorded on this date." : "No device shifts recorded yet."} />}

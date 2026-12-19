@@ -44,6 +44,8 @@ Authentication emails use the configured origin only, never request Host headers
 
 ## Roles and data rules
 
+Account deletion is available after applying `202612190018_account_deletion.sql`: company admins delete their own cashiers/confirmers from Team, while the platform admin deletes an entire company and all its accounts from Companies. The review page requires typed confirmation. Access is revoked immediately; financial history is retained. See [account deletion setup and recovery](docs/account-deletion.md) before enabling it in production.
+
 - Platform admin sees company metadata, staff counts, and subscription controls. RLS provides no platform policy on funding, receipts, allocations, acknowledgements, reports, lines, or corrections. No platform app API returns these rows.
 - Company admin sees its company records, can invite/deactivate/reactivate staff, manage balance types/timezone, and export CSV files.
 - Confirmer sees assigned funding, records actual receipts and allocations, tracks acknowledgements, and records starting/closing balances by date and balance type.

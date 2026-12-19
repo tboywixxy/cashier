@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, X } from "lucide-react";
+import { X } from "lucide-react";
 
 export type TransferHistoryItem = {
   id: string;
@@ -23,7 +23,7 @@ export function TransferHistoryList({ items }: { items: TransferHistoryItem[] })
   const selected = items.find((item) => item.id === selectedId);
   const drawerRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLTableRowElement>(null);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -52,16 +52,15 @@ export function TransferHistoryList({ items }: { items: TransferHistoryItem[] })
   }
 
   return <>
-    <div className="tablewrap"><table className="table"><thead><tr><th>From</th><th>To</th><th>Balance</th><th>Amount</th><th>Reference</th><th>Status</th><th>Sent time</th><th>History</th></tr></thead><tbody>
-      {items.map((item) => <tr key={item.id} className="transfer-history-row" onClick={(event) => { triggerRef.current = event.currentTarget.querySelector("button"); setSelectedId(item.id); }}>
+    <div className="tablewrap"><table className="table"><thead><tr><th>From</th><th>To</th><th>Balance</th><th>Amount</th><th>Reference</th><th>Status</th><th>Sent time</th></tr></thead><tbody>
+      {items.map((item) => <tr key={item.id} className="transfer-history-row" tabIndex={0} aria-label={`View details for ${item.balance} transfer from ${item.from} to ${item.to}${item.reference ? `, reference ${item.reference}` : ""}`} onClick={(event) => { triggerRef.current = event.currentTarget; setSelectedId(item.id); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); triggerRef.current = event.currentTarget; setSelectedId(item.id); } }}>
         <td>{item.from}</td>
         <td>{item.to}{item.device && <small> ({item.device})</small>}</td>
         <td>{item.balance}</td>
         <td>{item.amount}</td>
         <td>{item.reference || "-"}</td>
         <td>{item.status}</td>
-        <td>{item.sentAt}{item.timeIssue && <p className="form-warning">{item.timeIssue}</p>}</td>
-        <td><button type="button" className="transfer-history-trigger" onClick={(event) => { event.stopPropagation(); triggerRef.current = event.currentTarget; setSelectedId(item.id); }} aria-label={`View history for ${item.balance} transfer from ${item.from} to ${item.to}${item.reference ? `, reference ${item.reference}` : ""}`}>View history <ArrowRight size={16} aria-hidden="true" /></button></td>
+        <td>{item.sentAt}</td>
       </tr>)}
     </tbody></table></div>
     {selected && <div className="report-drawer-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(null); }}>

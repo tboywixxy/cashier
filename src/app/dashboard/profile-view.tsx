@@ -1,4 +1,5 @@
-import { Badge } from "@/components/ui";
+import { Badge, Field } from "@/components/ui";
+import { updateAdminProfile } from "@/app/actions";
 import type { Actor } from "@/lib/auth";
 import { displayTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
@@ -60,6 +61,13 @@ export async function ProfileView({
             </div>
           ))}
         </dl>
+        {(actor.role === "company_admin" || actor.role === "platform_admin") && (
+          <form action={updateAdminProfile} className="profile-edit-form">
+            <h4>Edit your profile</h4>
+            <Field label="Full name" name="full_name" defaultValue={actor.full_name} required />
+            <button type="submit" className="btn">Save name</button>
+          </form>
+        )}
       </section>
     </div>
   );
