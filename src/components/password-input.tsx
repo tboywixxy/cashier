@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, LockKeyhole } from "lucide-react";
 
 export function PasswordInput({
   id,
@@ -9,20 +9,33 @@ export function PasswordInput({
   label,
   autoComplete,
   minLength,
+  placeholder,
+  recoveryLink,
 }: {
   id: string;
   name: string;
   label: string;
   autoComplete: "current-password" | "new-password";
   minLength?: number;
+  placeholder?: string;
+  recoveryLink?: React.ReactNode;
 }) {
   const [visible, setVisible] = useState(false);
 
   return (
     <div>
-      <label htmlFor={id}>{label}</label>
+      {recoveryLink ? (
+        <div className="password-label-row">
+          <label htmlFor={id}>{label}</label>
+          {recoveryLink}
+        </div>
+      ) : (
+        <label htmlFor={id}>{label}</label>
+      )}
       <div className="password-field">
+        {recoveryLink && <LockKeyhole size={19} aria-hidden="true" />}
         <input
+          placeholder={placeholder}
           id={id}
           name={name}
           type={visible ? "text" : "password"}

@@ -1,0 +1,124 @@
+.page {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100vh;
+  min-height: 100svh;
+  background: white;
+  padding: 20px;
+}
+.panel {
+  width: min(100% - 64px, 400px);
+  margin: auto;
+  padding-block: 40px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 1.65rem;
+  font-weight: 780;
+  color: var(--navy);
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.brand small {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.7rem;
+  color: #956818;
+  letter-spacing: 0.36em;
+  text-transform: uppercase;
+}
+.content {
+  margin-top: clamp(36px, 7vh, 72px);
+}
+.content h1 {
+  margin: 0;
+  font-size: clamp(2rem, 3vw, 2.4rem);
+  letter-spacing: -0.045em;
+}
+.content > p {
+  margin: 10px 0 0;
+  color: var(--muted);
+}
+.content form {
+  display: grid;
+  gap: 22px;
+  margin-top: 32px;
+}
+.content label {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: #28354b;
+  font-weight: 600;
+}
+.content :global(.password-label-row) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.content a {
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 550;
+  margin-bottom: 8px;
+  text-decoration: none;
+}
+.content a:hover {
+  text-decoration: underline;
+}
+.field {
+  position: relative;
+}
+.field > svg,
+.content :global(.password-field) > svg {
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #78869d;
+  pointer-events: none;
+}
+.content input {
+  height: 50px;
+  padding-left: 45px;
+  font-size: 1rem;
+}
+.content input::placeholder {
+  color: #798599;
+  font-size: 0.925rem;
+}
+.content input:focus {
+  border-color: var(--accent);
+  outline: 3px solid #e0eaff;
+  outline-offset: 0;
+}
+.content button[type="submit"] {
+  min-height: 50px;
+  margin-top: 6px;
+  gap: 10px;
+  font-weight: 600;
+  box-shadow: 0 3px 6px #224eb01c;
+}
+.art {
+  border-radius: 22px;
+  background: #eaf2ff url("/brand/waterfront.svg") center bottom / cover
+    no-repeat;
+}
+@media (max-width: 800px) {
+  .page {
+    grid-template-columns: 1fr;
+    padding: 24px;
+  }
+  .panel {
+    width: min(100%, 400px);
+    padding-block: 20px;
+  }
+  .art {
+    display: none;
+  }
+  .content {
+    margin-top: 40px;
+  }
+}

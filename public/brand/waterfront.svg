@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#c5ddff"/><stop offset=".55" stop-color="#eef6ff"/><stop offset=".73" stop-color="#fff2d9"/>
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#94b8f3"/><stop offset="1" stop-color="#3161bd"/>
+    </linearGradient>
+    <pattern id="glass" width="13" height="15" patternUnits="userSpaceOnUse">
+      <path d="M2 0v10" stroke="#e2eeff" stroke-width="4" opacity=".48"/>
+    </pattern>
+    <pattern id="windows" width="60" height="10" patternUnits="userSpaceOnUse">
+      <path d="M0 2h60" stroke="#e2eeff" stroke-width="3" opacity=".47"/>
+    </pattern>
+    <g id="tower">
+      <path fill="#254e9b" d="M-23 0 0-412 11-414 32 0H18L5-318-9 0Z"/>
+      <path fill="#679afa" d="M-23 0 0-412 5-413-15 0Z"/>
+      <path fill="#142f69" d="M11-414 37 0H30L6-413Z"/>
+    </g>
+    <g id="cables" stroke="#4f7cca" stroke-width="1.7">
+      <path d="M0-400 300 0M0-375 277 0M0-350 254 0M0-325 231 0M0-300 208 0M0-275 185 0M0-250 162 0M0-225 139 0M0-200 116 0M0-175 93 0M0-150 70 0M0-125 47 0"/>
+    </g>
+    <g id="ripple" stroke-linecap="round">
+      <path d="M0 0h74m12 0h30m-85 8h43m61-8h70m-126 17h106m-51 9h28" stroke="currentColor" stroke-width="3"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h800v1000H0z"/>
+  <circle cx="505" cy="418" r="121" fill="#ffc86c"/>
+  <g fill="#fff" opacity=".77">
+    <path d="M0 268h240q-8-21-48-19-25-41-65-17-49-62-99 5L0 233Z"/>
+    <path d="M445 466h355v-69q-52-17-87 21-54-28-96 20-42-8-74 14-73-3-98 14Z"/>
+    <path d="M555 229h180q-13-10-46-11-23-26-54-13-34-17-53 14-18 1-27 10Z"/>
+  </g>
+  <g stroke="#365892" stroke-width="3" stroke-linecap="round">
+    <path d="M355 221q14-3 22 8 5-15 19-16m-74 39q9-3 15 5 4-10 13-11m77-61q9-2 14 6 3-10 12-12"/>
+  </g>
+  <path fill="#c1d6f6" d="M0 640V504h54v82h36v-49h57v67h25v-87h34v-9h23v81h55v-66h52v93h26v-45h44v64h37v-90h18v-13h23v61h48v-24h32v-66h70v59h30v-77h28v41h34v-66h84v247H0Z"/>
+  <path fill="#83a8e7" d="M0 697V439l74-32v290m24 0V488h65v209m11 0V577h79v120m137 0V604h54v93m27 0V555h69v142m41 0V503l48-16v210m26 0V417h80v280m21 0V514h44v183"/>
+  <path fill="url(#windows)" d="M0 440l72-30v287H0zm475 118h62v139h-62zm108-53 42-14v206h-42zm74-85h75v277h-75z"/>
+  <path fill="#4e7bc8" d="M0 697V571h43v-50h75v176m87 0V555l67-32v174m255 0V602h66v95m113 0V474h69v223"/>
+  <path fill="url(#glass)" d="M44 524h71v168H44zm164 35 61-31v160h-61zm501-83h63v211h-63z"/>
+  <path fill="#3764b4" d="M0 663h85v-42h58v25h46v-32h42v57h123v-45h65v24h61v-27h21v-16h20v51h96v-68h46v44h82v-86h55v162H0Z"/>
+  <path fill="url(#water)" d="M0 696h800v304H0z"/>
+  <path fill="#ffdb8e" opacity=".8" d="M453 700h103l-13 7h-79l9 5h58l-21 6h-55l14 5h91l-17 6h-63l-29 8h72l-15 7h-63l18 6h81l-27 7h-43l-21 8h92l-21 6h-69l34 6h40l-14 5h-61l31 7h37l-10 5h-41l-23 7h68l-21 6h-25l-18 6h53l-14 5h-25l-19 9h42l-14 4h-26Z"/>
+  <g color="#bedbff" opacity=".65">
+    <use href="#ripple" x="12" y="728"/><use href="#ripple" x="596" y="750"/><use href="#ripple" x="237" y="800"/><use href="#ripple" x="17" y="865"/><use href="#ripple" x="530" y="900"/><use href="#ripple" x="228" y="952"/><use href="#ripple" x="705" y="819"/>
+  </g>
+  <g transform="translate(304 660)">
+    <use href="#cables"/><use href="#cables" transform="scale(-1 1)"/><use href="#tower"/>
+  </g>
+  <path fill="#1b3e83" d="M0 644q383 1 800 25v17Q375 662 0 670Z"/>
+  <path stroke="#112e69" stroke-width="5" d="M0 636q375 1 800 25"/>
+  <path stroke="#90b6fb" stroke-width="5" d="M0 646q375 1 800 25"/>
+  <path fill="#18376f" d="M46 663h45l-10 21v64H56v-64Zm218-5h92l-13 27v47h-65v-47Zm290 9h42l-10 16v39h-21v-39Zm160 9h32l-8 14v24h-16v-24Z"/>
+  <path d="M30 748h80m155-16h90m201-10h43m113-8h39" stroke="#18376f" stroke-width="7"/>
+  <path fill="#173975" d="M0 982q173-99 334-53 118 33 208 3 148-50 258-49v117H0Z"/>
+  <path fill="#102956" d="M0 898q85-2 181 44 91 46 254 35 210-7 365-48v71H0Z"/>
+</svg>
