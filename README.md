@@ -19,9 +19,9 @@ The cashier device shift flow is: enter opening balances, then enter a reported 
 
 1. Create a new Supabase project dedicated to this app. Do not reuse an Eclat project.
 2. Run the SQL files in `supabase/migrations` in filename order in the Supabase SQL editor, or apply migrations with the Supabase CLI. On an existing database, apply only files that have not already run. The activity backfill reconstructs events for existing financial records without duplicating events already logged. Migrations `202612160006` and `202612160007` add report limits and link each device's shifts to their predecessors; `202612160008` rejects future sent times; `202612160009` adds confirmer allocation problem resolution; `202612160010` adds standing Morning/Night cashier assignments and backfills each device's most recent cashier for each shift; `202612160011` makes earlier shifts a balance reference instead of a prerequisite, removes the opening approval gate, and lets skipped dates be filled later. Cashier closing balances still await admin review, but that review does not block another date. Never run the demo seed in production. If the initial file was run in the SQL Editor, do not run it again; its migration-history indicator may still show it as missing.
-3. Copy `.env.example` to `.env.local` and fill in the project URL, publishable key, service-role key, and public app URL. Keep `.env.local` private. The service-role key is used only in role-checked server actions for company creation and invitations/staff changes.
-4. In Supabase Auth settings, disable public sign-up. Allow email/password sign-in for invited users. Configure Site URL to your app URL and add `<APP_URL>/auth/confirm` to redirect URLs.
-5. For production, configure custom SMTP and **invite** and **recovery** email templates for token-hash verification. The invitation link should point to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite`; recovery should use `type=recovery`. The callback also accepts Supabase's default email links for local testing. Test both flows in the target environment.
+3. For local development, copy `.env.example` to `.env.local` and fill in the existing project credentials. Keep `.env.local` private and its app origin local. For Netlify production, use the values in `.env.production.example` in the hosting environment, not the local file. The service-role key is used only in role-checked server actions for company creation and invitations/staff changes.
+4. In Supabase Auth settings, keep public sign-up disabled and email/password sign-in available for invited users. For E-Dollar Group, set Site URL to `https://edollar-group.netlify.app` and allow `https://edollar-group.netlify.app/auth/confirm`. This callback is the existing browser page at `src/app/auth/confirm/page.tsx`.
+5. Follow [production authentication configuration](supabase/AUTH_REDIRECT_CONFIGURATION.md) for the exact Netlify variables, production allowlist, email template links, and live checks. The callback supports token hashes, PKCE codes, and default Supabase email fragments. Invitations and recovery lead to `/set-password`, then `/dashboard`; other verified email links lead to `/dashboard`.
 6. Create the product owner's user in Supabase Auth admin (not public sign-up). Copy its UUID and run the bootstrap SQL below once, substituting the real UUID, name, and email. Sign in at `/login`, create E-dollar Group, and invite its first company admin.
 7. Run `npm install`, then `npm run dev`.
 
@@ -37,7 +37,10 @@ values ('OWNER_AUTH_USER_UUID', null, 'Product Owner', 'owner@example.com', 'pla
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe publishable key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only auth admin operations; never expose in a client bundle |
-| `NEXT_PUBLIC_APP_URL` | Exact app origin for invitation and reset redirects |
+| `NEXT_PUBLIC_APP_URL` | Exact app origin: Netlify production uses `https://edollar-group.netlify.app`; local development uses `http://localhost:3000` |
+| `APP_URL` | Optional server override for authentication redirects; set to the same production origin in Netlify Functions |
+
+Authentication emails use the configured origin only, never request Host headers. Missing configuration, loopback origins in deployed builds, and insecure remote origins fail before an invitation or reset is sent. `APP_URL` takes precedence over `NEXT_PUBLIC_APP_URL`; keep both aligned. Rebuild/redeploy Netlify after changing variables, since `NEXT_PUBLIC_*` values are embedded at build time.
 
 ## Roles and data rules
 
@@ -63,7 +66,7 @@ Supabase's built-in Auth email sender currently permits only two emails per hour
 
 Company admins can export each record table and the activity history as CSV from the dashboard. Exports include IDs so records can be joined and corrections reconstructed. For database recovery, schedule encrypted `pg_dump` backups to separate storage and test a restore regularly. Supabase Free does not include automatic database backups; CSV exports are not a complete database backup.
 
-Use a dedicated production Supabase project and deploy the Next.js app with the four environment variables. Apply migrations before deploying application code. Review RLS and email settings after any Supabase upgrade. Monitor auth failures, invitation errors, database size, and backup jobs.
+Use the existing production Supabase project and deploy the Next.js app with the environment variables above. Apply any separately reviewed migrations before deploying application code that requires them. Authentication redirect configuration does not require a migration. Review RLS and email settings after any Supabase upgrade. Monitor auth failures, invitation errors, database size, and backup jobs.
 
 ## Verification
 

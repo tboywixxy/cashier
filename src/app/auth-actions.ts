@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getAuthRedirectUrl } from "@/lib/app-url.mjs";
 import { email, errorMessage, required } from "@/lib/validation";
 
 export async function signIn(form: FormData) {
@@ -25,9 +26,10 @@ export async function signOut() {
 }
 export async function requestReset(form: FormData) {
   try {
+    const redirectTo = getAuthRedirectUrl();
     const supabase = await createClient();
     const { error } = await supabase.auth.resetPasswordForEmail(email(form.get("email")), {
-      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/confirm`,
+      redirectTo,
     });
     if (error) throw error;
   } catch (error) {

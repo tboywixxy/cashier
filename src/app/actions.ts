@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getAuthRedirectUrl } from "@/lib/app-url.mjs";
 import { businessToday } from "@/lib/format";
 import { cashierAllocationTotals } from "@/lib/cashier-allocations";
 import { cents } from "@/lib/money.mjs";
@@ -42,7 +43,7 @@ function withNotice(
   kind: "error" | "success",
   message: string,
 ) {
-  const url = new URL(destination, "http://localhost");
+  const url = new URL(destination, "https://dashboard.invalid");
   url.searchParams.set(kind, message);
   url.searchParams.set("notice_id", randomUUID());
   return `${url.pathname}${url.search}${url.hash}`;
@@ -52,8 +53,8 @@ function dashboardDestination(
   fallback = "/dashboard",
 ) {
   if (typeof value !== "string" || value.length > 250) return fallback;
-  const url = new URL(value, "http://localhost");
-  if (url.origin !== "http://localhost") return fallback;
+  const url = new URL(value, "https://dashboard.invalid");
+  if (url.origin !== "https://dashboard.invalid") return fallback;
   const businessDate = url.searchParams.get("date");
   if (url.pathname === "/dashboard") {
     const params = new URLSearchParams();
@@ -120,6 +121,7 @@ export async function createCompany(form: FormData) {
     const ends = date(form.get("ends_on"));
     if (ends < starts)
       throw new Error("End date must be on or after start date");
+    const redirectTo = getAuthRedirectUrl();
     const admin = createAdminClient();
     const { data: company, error } = await admin
       .from("companies")
@@ -137,7 +139,7 @@ export async function createCompany(form: FormData) {
     if (!company) throw new Error("Company was not created");
     const { data: invite, error: inviteError } =
       await admin.auth.admin.inviteUserByEmail(firstAdminEmail, {
-        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/confirm`,
+        redirectTo,
       });
     if (inviteError || !invite.user) {
       await admin.from("companies").delete().eq("id", company.id);
@@ -206,6 +208,7 @@ export async function inviteStaff(form: FormData) {
       throw new Error("Invalid staff role");
     const staffEmail = email(form.get("email"));
     const name = required(form.get("full_name"), "Name", 120);
+    const redirectTo = getAuthRedirectUrl();
     const admin = createAdminClient();
     const { data: existing, error: existingError } = await admin.from("profiles")
       .select("id").eq("company_id", actor.company_id).eq("email", staffEmail).maybeSingle();
@@ -215,7 +218,7 @@ export async function inviteStaff(form: FormData) {
     if (historyError) throw new InputError("Team setup is incomplete. Ask the project owner to apply the activity database update.");
     const { data, error } = await admin.auth.admin.inviteUserByEmail(
       staffEmail,
-      { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/confirm` },
+      { redirectTo },
     );
     fail(error);
     if (!data.user) throw new Error("Invitation failed");
@@ -258,6 +261,7 @@ export async function createTestInviteLink(
       throw new Error("Invalid staff role");
     const staffEmail = email(form.get("email"));
     const name = required(form.get("full_name"), "Name", 120);
+    const redirectTo = getAuthRedirectUrl();
     const admin = createAdminClient();
     const { data: existing, error: existingError } = await admin.from("profiles")
       .select("id").eq("company_id", actor.company_id).eq("email", staffEmail).maybeSingle();
@@ -269,7 +273,7 @@ export async function createTestInviteLink(
     const { data, error } = await admin.auth.admin.generateLink({
       type: "invite",
       email: staffEmail,
-      options: { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/confirm` },
+      options: { redirectTo },
     });
     fail(error);
     if (!data.user || !data.properties.hashed_token)
@@ -296,7 +300,7 @@ export async function createTestInviteLink(
     });
     if (auditError) console.error("Test invitation activity could not be recorded", auditError);
 
-    const link = new URL("/auth/confirm", process.env.NEXT_PUBLIC_APP_URL);
+    const link = new URL(redirectTo);
     link.searchParams.set("token_hash", data.properties.hashed_token);
     link.searchParams.set("type", "invite");
     revalidatePath("/dashboard/team");

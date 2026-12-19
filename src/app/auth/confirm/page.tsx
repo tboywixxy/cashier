@@ -3,6 +3,7 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { useEffect, useRef } from "react";
 import { Brand } from "@/components/ui";
+import { completeAuthCallback } from "@/lib/auth-callback.mjs";
 
 export default function ConfirmAuth() {
   const started = useRef(false);
@@ -12,44 +13,17 @@ export default function ConfirmAuth() {
     started.current = true;
 
     async function confirm() {
-      const query = new URLSearchParams(window.location.search);
-      const fragment = new URLSearchParams(window.location.hash.slice(1));
-      const tokenHash = query.get("token_hash");
-      const type = query.get("type");
-      const code = query.get("code");
-      const accessToken = fragment.get("access_token");
-      const refreshToken = fragment.get("refresh_token");
-      const supabase = createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-      );
-
+      const callbackUrl = window.location.href;
       try {
-        if (tokenHash && (type === "invite" || type === "recovery")) {
-          const { error } = await supabase.auth.verifyOtp({
-            token_hash: tokenHash,
-            type,
-          });
-          if (error) throw error;
-        } else if (code) {
-          const { error } = await supabase.auth.exchangeCodeForSession(code);
-          if (error) throw error;
-        } else if (accessToken && refreshToken) {
-          // Supabase's default email templates return the session in the URL
-          // fragment, which a server route cannot read.
-          const { error } = await supabase.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
-          if (error) throw error;
-        } else {
-          throw new Error("Missing invitation or recovery token");
-        }
-
-        const { data, error } = await supabase.auth.getUser();
-        if (error || !data.user) throw error ?? new Error("No user session");
+        // Remove credentials before creating the browser client: @supabase/ssr
+        // auto-detects URL sessions and can otherwise consume a PKCE code twice.
         window.history.replaceState(null, "", window.location.pathname);
-        window.location.replace("/set-password");
+        const supabase = createBrowserClient(
+          process.env.NEXT_PUBLIC_SUPABASE_URL!,
+          process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+        );
+        const destination = await completeAuthCallback(supabase.auth, callbackUrl);
+        window.location.replace(destination);
       } catch {
         window.location.replace(
           "/login?error=The%20link%20is%20invalid%20or%20expired",
@@ -64,8 +38,8 @@ export default function ConfirmAuth() {
     <main className="authwrap">
       <div className="authcard">
         <Brand />
-        <h1>Setting up your account</h1>
-        <p className="muted">Checking your invitation or reset link…</p>
+        <h1>Confirming your account</h1>
+        <p className="muted">Checking your authentication link…</p>
       </div>
     </main>
   );
