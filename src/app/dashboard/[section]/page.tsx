@@ -3,7 +3,7 @@ import DashboardScreen, { type AdminSection } from "../screen";
 
 export const dynamic = "force-dynamic";
 
-const sections: AdminSection[] = ["cashiers", "operations", "team", "settings", "activity", "profile"];
+const sections: AdminSection[] = ["cashiers", "operations", "team", "settings", "activity", "profile", "history"];
 
 export default async function DashboardSection({
   params,
@@ -18,6 +18,8 @@ export default async function DashboardSection({
     q?: string;
     page?: string;
     tab?: string;
+    direction?: string;
+    record?: string;
   }>;
 }) {
   const { section } = await params;

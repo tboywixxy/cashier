@@ -6,6 +6,9 @@ import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { businessToday } from "@/lib/format";
+import { cashierAllocationTotals } from "@/lib/cashier-allocations";
+import { cents } from "@/lib/money.mjs";
+import { preserveTransferFilters } from "@/lib/admin-transfer-filter.mjs";
 import {
   amount,
   date,
@@ -21,11 +24,18 @@ async function perform(work: () => Promise<void>, destination = "/dashboard") {
   try {
     await work();
   } catch (error) {
-    console.error("Dashboard action failed", error);
+    const details = error && typeof error === "object" ? error as { name?: unknown; code?: unknown; message?: unknown; details?: unknown; hint?: unknown } : null;
+    console.error("Dashboard action failed", details ? {
+      name: details.name,
+      code: details.code,
+      message: details.message,
+      details: details.details,
+      hint: details.hint,
+    } : error);
     redirect(withNotice(destination, "error", errorMessage(error, "We couldn’t save your changes. Please try again.")));
   }
   revalidatePath(destination.split("?")[0]);
-  redirect(withNotice(destination, "success", "Saved"));
+  redirect(withNotice(destination, "success", "Changes saved successfully."));
 }
 function withNotice(
   destination: string,
@@ -34,6 +44,7 @@ function withNotice(
 ) {
   const url = new URL(destination, "http://localhost");
   url.searchParams.set(kind, message);
+  url.searchParams.set("notice_id", randomUUID());
   return `${url.pathname}${url.search}${url.hash}`;
 }
 function dashboardDestination(
@@ -47,15 +58,19 @@ function dashboardDestination(
   if (url.pathname === "/dashboard") {
     const params = new URLSearchParams();
     const tab = url.searchParams.get("tab");
-    if (tab && ["allocations", "submit", "reports", "balances", "funding", "allocate", "history", "companies", "create", "subscriptions"].includes(tab)) params.set("tab", tab);
+    if (tab && ["allocations", "shifts", "submit", "reports", "balances", "funding", "allocate", "history", "companies", "create", "subscriptions"].includes(tab)) params.set("tab", tab);
     if (businessDate && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)) params.set("date", businessDate);
     return `${url.pathname}${params.size ? `?${params}` : ""}`;
   }
   if (url.pathname === "/dashboard/operations") {
     const params = new URLSearchParams();
     const tab = url.searchParams.get("tab");
+    const operationsTab = ["allocations", "ledger", "receipts"].includes(tab ?? "") ? "transfers" : ["reconciliation", "movement"].includes(tab ?? "") ? "balances" : tab;
     if (businessDate && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)) params.set("date", businessDate);
-    if (tab && ["send", "balances", "movement", "transfers", "receipts"].includes(tab)) params.set("tab", tab);
+    if (operationsTab && ["shifts", "send", "transfers", "cashier-transfers", "balances"].includes(operationsTab)) params.set("tab", operationsTab);
+    if (operationsTab === "transfers" || operationsTab === "cashier-transfers") preserveTransferFilters(url.searchParams, params);
+    const shift = url.searchParams.get("shift");
+    if (tab === "shifts" && (shift === "morning" || shift === "night")) params.set("shift", shift);
     return `${url.pathname}${params.size ? `?${params}` : ""}`;
   }
   if (url.pathname === "/dashboard/team" || url.pathname === "/dashboard/settings") {
@@ -77,6 +92,21 @@ function dashboardDestination(
 }
 function fail(error: { message: string } | null) {
   if (error) throw error;
+}
+
+export async function setReconciliationExclusion(form: FormData) {
+  const destination = dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=transfers");
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const kind = required(form.get("kind"), "Transfer type", 20);
+    if (kind !== "funding" && kind !== "allocation") throw new Error("Invalid transfer type");
+    const excluded = form.get("excluded");
+    if (excluded !== "true" && excluded !== "false") throw new Error("Invalid reconciliation status");
+    fail((await supabase.rpc("set_reconciliation_exclusion", {
+      p_kind: kind, p_id: uuid(form.get("transfer_id"), "transfer"),
+      p_excluded: excluded === "true", p_reason: required(form.get("reason"), "Reason", 500),
+    })).error);
+  }, destination);
 }
 
 export async function createCompany(form: FormData) {
@@ -387,6 +417,11 @@ export async function uploadCompanyLogo(form: FormData) {
   }, "/dashboard/settings?tab=image");
 }
 
+function sentLocal(value: FormDataEntryValue | null) {
+  const text = required(value, "Date and time", 16);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text)) throw new Error("Invalid date and time");
+  return text;
+}
 export async function recordFunding(form: FormData) {
   await perform(
     async () => {
@@ -398,6 +433,7 @@ export async function recordFunding(form: FormData) {
             confirmer_id: uuid(form.get("confirmer_id"), "confirmer"),
             balance_type_id: uuid(form.get("balance_type_id"), "balance type"),
             business_date: date(form.get("business_date")),
+            sent_local: sentLocal(form.get("sent_local")),
             amount: amount(form.get("amount")),
             reference: optional(form.get("reference"), 100),
             notes: optional(form.get("notes")),
@@ -430,22 +466,17 @@ export async function recordReceipt(form: FormData) {
 }
 export async function recordAllocation(form: FormData) {
   await perform(async () => {
-    const { supabase, actor } = await requireActor(["confirmer"]);
-    fail(
-      (
-        await supabase.from("allocations").insert({
-          company_id: actor.company_id,
-          cashier_id: uuid(form.get("cashier_id"), "cashier"),
-          balance_type_id: uuid(form.get("balance_type_id"), "balance type"),
-          business_date: date(form.get("business_date")),
-          amount: amount(form.get("amount")),
-          reference: optional(form.get("reference"), 100),
-          notes: optional(form.get("notes")),
-          created_by: actor.id,
-        })
-      ).error,
-    );
-  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=history"));
+    const { supabase } = await requireActor(["confirmer"]);
+    fail((await supabase.rpc("record_assigned_allocation", {
+      p_assignment: uuid(form.get("device_shift_assignment_id"), "shift assignment"),
+      p_date: date(form.get("business_date")),
+      p_sent_local: sentLocal(form.get("sent_local")),
+      p_type: uuid(form.get("balance_type_id"), "balance type"),
+      p_amount: amount(form.get("amount")),
+      p_reference: optional(form.get("reference"), 100),
+      p_notes: optional(form.get("notes")),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=allocate"));
 }
 export async function acknowledge(form: FormData) {
   await perform(async () => {
@@ -469,12 +500,11 @@ export async function acknowledge(form: FormData) {
     );
   });
 }
-export async function submitReport(form: FormData) {
-  await perform(async () => {
-    const { supabase } = await requireActor(["cashier"]);
-    const period = required(form.get("period"), "Period", 10);
-    if (!["morning", "night"].includes(period))
-      throw new Error("Invalid period");
+export async function submitReport(_previous: { error: string | null }, form: FormData): Promise<{ error: string | null }> {
+  try {
+    const { supabase, actor } = await requireActor(["cashier"]);
+    const period = required(form.get("period"), "Shift", 10);
+    if (!["morning", "night"].includes(period)) throw new Error("Invalid period");
     const ids = form
       .getAll("type_id")
       .map((value) => uuid(value, "balance type"));
@@ -486,24 +516,34 @@ export async function submitReport(form: FormData) {
       balance_type_id,
       amount: amount(values[index], true),
     }));
+    const reportDate = date(form.get("business_date"));
+    const allocated = await cashierAllocationTotals(supabase, actor.id, { throughDate: reportDate });
+    if (lines.some((line) => cents(line.amount) > (allocated.get(line.balance_type_id) ?? BigInt(0)))) {
+      throw new InputError("The report amount exceeds your allocated balance.");
+    }
     fail(
       (
         await supabase.rpc("submit_daily_report", {
-          p_date: date(form.get("business_date")),
+          p_date: reportDate,
           p_period: period,
           p_notes: optional(form.get("notes")),
           p_lines: lines,
         })
       ).error,
     );
-  }, dashboardDestination(form.get("return_to")));
+  } catch (error) {
+    console.error("Report submission failed", error);
+    return { error: errorMessage(error, "We couldn’t submit this report. Please try again.") };
+  }
+  revalidatePath("/dashboard");
+  redirect(withNotice(dashboardDestination(form.get("return_to")), "success", "Report submitted successfully."));
 }
 export async function recordBalanceSnapshot(form: FormData) {
   await perform(async () => {
     const { supabase, actor } = await requireActor(["confirmer"]);
     const period = required(form.get("period"), "Shift", 10);
-    const kind = required(form.get("kind"), "Balance stage", 10);
     if (!["morning", "night"].includes(period)) throw new Error("Invalid period");
+    const kind = required(form.get("kind"), "Balance stage", 10);
     if (!["opening", "closing"].includes(kind)) throw new Error("Invalid balance stage");
     fail((await supabase.from("balance_snapshots").insert({
       company_id: actor.company_id,
@@ -562,4 +602,151 @@ export async function correctAmount(form: FormData) {
     },
     dashboardDestination(form.get("return_to")),
   );
+}
+
+export async function createDevice(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    fail((await supabase.rpc("add_device", { p_name: required(form.get("name"), "Device name", 80) })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=shifts"));
+}
+
+export async function assignDeviceShift(form: FormData) {
+  await perform(async () => {
+    const period = required(form.get("period"), "Shift", 10);
+    const { supabase } = await requireActor(["company_admin"]);
+    if (!["morning", "night"].includes(period)) throw new Error("Invalid shift");
+    fail((await supabase.rpc("set_device_shift_assignment", {
+      p_device: uuid(form.get("device_id"), "device"),
+      p_cashier: uuid(form.get("cashier_id"), "cashier"),
+      p_period: period,
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=shifts"));
+}
+
+export async function prepareDeviceShift(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["cashier"]);
+    fail((await supabase.rpc("ensure_assigned_device_shift", {
+      p_assignment: uuid(form.get("assignment_id"), "shift assignment"),
+      p_date: date(form.get("business_date")),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=shifts"));
+}
+
+function deviceBalanceLines(form: FormData) {
+  const ids = form.getAll("type_id").map((value) => uuid(value, "balance type"));
+  const values = form.getAll("line_amount");
+  const reasons = form.getAll("line_reason");
+  if (!ids.length || ids.length !== values.length || new Set(ids).size !== ids.length) throw new Error("Missing report amounts");
+  return ids.map((balance_type_id, index) => ({ balance_type_id, amount: amount(values[index], true), reason: optional(reasons[index] ?? null, 500) }));
+}
+export async function openDeviceShift(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["cashier"]);
+    fail((await supabase.rpc("open_device_shift", { p_shift: uuid(form.get("shift_id"), "shift"), p_balances: deviceBalanceLines(form) })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=shifts"));
+}
+export async function submitDeviceShift(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["cashier"]);
+    const ids = form.getAll("type_id").map((value) => uuid(value, "balance type"));
+    const reported = form.getAll("reported_amount");
+    const closing = form.getAll("closing_amount");
+    if (!ids.length || ids.length !== reported.length || ids.length !== closing.length || new Set(ids).size !== ids.length) {
+      throw new InputError("Enter a reported amount and closing balance for every balance type.");
+    }
+    const lines = ids.map((balance_type_id, index) => ({
+      balance_type_id,
+      reported_amount: amount(reported[index], true),
+      closing_amount: amount(closing[index], true),
+    }));
+    fail((await supabase.rpc("submit_device_shift", {
+      p_shift: uuid(form.get("shift_id"), "shift"),
+      p_lines: lines,
+      p_notes: optional(form.get("notes")),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=shifts"));
+}
+export async function submitDeviceReport(form: FormData) {
+  await perform(async () => {
+    const { supabase, actor } = await requireActor(["cashier"]);
+    const shiftId = uuid(form.get("shift_id"), "shift");
+    const lines = form.getAll("line_label").map((value, index) => ({ label: required(value, "Report label", 80), amount: amount(form.getAll("line_amount")[index], true) }));
+    const allocated = await cashierAllocationTotals(supabase, actor.id, { shiftId });
+    const total = [...allocated.values()].reduce((sum, value) => sum + value, BigInt(0));
+    if (lines.reduce((sum, line) => sum + cents(line.amount), BigInt(0)) > total) {
+      throw new InputError("The report amount exceeds your allocated balance.");
+    }
+    fail((await supabase.rpc("submit_device_shift_report", { p_shift: shiftId, p_lines: lines, p_notes: optional(form.get("notes")) })).error);
+  }, "/dashboard?tab=shifts");
+}
+export async function closeDeviceShift(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["cashier"]);
+    fail((await supabase.rpc("close_device_shift", { p_shift: uuid(form.get("shift_id"), "shift"), p_balances: deviceBalanceLines(form) })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=shifts"));
+}
+export async function reviewDeviceShift(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const reviews: Record<string, { expected: string | null; actual: string | null; opening: string | null; received: string | null; reported: string | null; note: string }> = {};
+    for (const value of form.getAll("balance_type_id")) {
+      const typeId = uuid(value, "balance type");
+      if (Object.hasOwn(reviews, typeId)) throw new Error("Duplicate balance type");
+      reviews[typeId] = {
+        expected: optional(form.get(`expected_${typeId}`), 40) || null,
+        actual: optional(form.get(`actual_${typeId}`), 40) || null,
+        opening: optional(form.get(`opening_${typeId}`), 40) || null,
+        received: optional(form.get(`received_${typeId}`), 40) || null,
+        reported: optional(form.get(`reported_${typeId}`), 40) || null,
+        note: optional(form.get(`review_note_${typeId}`), 500),
+      };
+    }
+    fail((await supabase.rpc("review_device_shift_v2", { p_shift: uuid(form.get("shift_id"), "shift"), p_note: optional(form.get("note"), 500), p_reviews: reviews, p_exclusions_ack: form.get("exclusions_ack") === "yes" })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=shifts"));
+}
+
+export async function correctDeviceReportLine(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    fail((await supabase.rpc("correct_device_report_line", { p_line: uuid(form.get("line_id"), "report line"), p_amount: amount(form.get("amount"), true), p_reason: required(form.get("reason"), "Reason", 500) })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=shifts"));
+}
+
+export async function setInitialBalance(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["confirmer"]);
+    fail((await supabase.rpc("set_confirmer_initial_balance", { p_type: uuid(form.get("balance_type_id"), "balance type"), p_amount: amount(form.get("amount"), true) })).error);
+  }, "/dashboard?tab=balances");
+}
+export async function answerTransfer(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["confirmer", "cashier"]);
+    const kind = required(form.get("kind"), "Transfer type", 20);
+    const status = required(form.get("status"), "Response", 20);
+    if (!["funding", "allocation"].includes(kind) || !["confirmed", "disputed"].includes(status)) throw new Error("Invalid transfer response");
+    if (status === "confirmed" && form.get("confirm_receipt") !== "yes") throw new Error("Confirm receipt before submitting");
+    const reason = status === "disputed" ? required(form.get("reason"), "Problem", 500) : "";
+    fail((await supabase.rpc("transfer_answer", { p_kind: kind, p_id: uuid(form.get("transfer_id"), "transfer"), p_amount: amount(form.get("displayed_amount")), p_status: status, p_reason: reason })).error);
+  }, dashboardDestination(form.get("return_to")));
+}
+export async function reviewTransferProblem(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    fail((await supabase.rpc("review_transfer_problem", { p_response: uuid(form.get("response_id"), "response"), p_note: required(form.get("note"), "Review note", 500) })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=transfers"));
+}
+export async function resolveAllocationProblem(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["confirmer"]);
+    fail((await supabase.rpc("resolve_allocation_problem", { p_response: uuid(form.get("response_id"), "response"), p_amount: amount(form.get("corrected_amount")), p_note: required(form.get("reason"), "Resolution reason", 500) })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=history"));
+}
+
+export async function correctInitialBalance(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    fail((await supabase.rpc("correct_confirmer_initial", { p_initial: uuid(form.get("initial_id"), "initial balance"), p_amount: amount(form.get("amount"), true), p_reason: required(form.get("reason"), "Reason", 500) })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=balances"));
 }

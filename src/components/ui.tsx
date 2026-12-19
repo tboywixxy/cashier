@@ -2,6 +2,7 @@ import { useId } from "react";
 import Image from "next/image";
 import { CustomSelect } from "@/components/custom-select";
 import { Toast } from "@/components/toast";
+import { AmountInput } from "@/components/amount-input";
 import { ExportLinks as ExportLinksClient } from "@/components/export-links";
 export function Brand() {
   return (
@@ -13,11 +14,13 @@ export function Brand() {
 export function Notice({
   error,
   success,
+  noticeId,
 }: {
   error?: string;
   success?: string;
+  noticeId?: string;
 }) {
-  return <Toast key={`${error ?? ""}:${success ?? ""}`} error={error} success={success} />;
+  return <Toast key={noticeId ?? `${error ?? ""}:${success ?? ""}`} error={error} success={success} />;
 }
 export function Badge({
   children,
@@ -79,7 +82,15 @@ export function Field({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input
+      {["amount", "line_amount", "corrected_amount"].includes(name) ? <AmountInput
+        id={id}
+        name={name}
+        required={required}
+        defaultValue={defaultValue}
+        min={min ?? "0"}
+        max={max}
+        placeholder={placeholder ?? "0.00"}
+      /> : <input
         id={id}
         name={name}
         type={type}
@@ -88,7 +99,7 @@ export function Field({
         min={min}
         max={max}
         placeholder={placeholder}
-      />
+      />}
     </div>
   );
 }

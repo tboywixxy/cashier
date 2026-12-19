@@ -12,6 +12,7 @@ export function DashboardDataError({ message }: { message: string }) {
       <Toast error={message} />
       <p>We couldn’t load this section right now.</p>
       <button className="btn secondary small" type="button" disabled={retrying} onClick={() => { setRetrying(true); router.refresh(); window.setTimeout(() => setRetrying(false), 1500); }}>
+        {retrying && <span className="button-spinner" aria-hidden="true" />}
         {retrying ? "Trying again…" : "Try again"}
       </button>
     </div>

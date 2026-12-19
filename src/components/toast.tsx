@@ -19,6 +19,7 @@ export function Toast({
     if (url.searchParams.has("error") || url.searchParams.has("success")) {
       url.searchParams.delete("error");
       url.searchParams.delete("success");
+      url.searchParams.delete("notice_id");
       window.history.replaceState(window.history.state, "", url);
     }
     const timer = window.setTimeout(() => setHiddenMessage(message), error ? 12000 : 6000);

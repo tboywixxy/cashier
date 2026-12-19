@@ -4,6 +4,7 @@ import { Badge, Card, Empty } from "@/components/ui";
 import type { Actor } from "@/lib/auth";
 import { displayDate, displayTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { formatAmount } from "@/lib/amount-format";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 type Details = Record<string, unknown>;
@@ -21,6 +22,8 @@ const staffActions = [
   "funding.created", "receipt.created", "allocation.created",
   "allocation.acknowledged", "report.submitted", "report.line.recorded",
   "balance.opening.recorded", "balance.closing.recorded", "record.corrected",
+  "device.shift_assigned", "device.shift_reassigned", "device.opening_submitted", "device.shift_reviewed", "device.closing_submitted", "device.report_submitted", "device.report_corrected",
+  "transfer.initial_balance_set", "transfer.initial_balance_corrected", "transfer.confirmed", "transfer.disputed", "transfer.problem_reviewed",
 ];
 
 const value = (details: Details, key: string) =>
@@ -30,7 +33,7 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
   const details = event.details ?? {};
   const editor = value(details, "actor_name") || (event.actor_id === actor.id ? "You" : "A team member");
   const recipient = value(details, "affected_name");
-  const amount = value(details, "amount");
+  const amount = formatAmount(value(details, "amount"));
   const type = typeNames.get(value(details, "balance_type_id")) ?? "balance";
   const businessDate = value(details, "business_date");
   const date = /^\d{4}-\d{2}-\d{2}$/.test(businessDate) ? displayDate(businessDate) : "";
@@ -39,7 +42,7 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
   const extra: string[] = [];
   if (amount) extra.push(`${type}: ${amount}`);
   if (date) extra.push(date);
-  if (period) extra.push(`${period} shift`);
+  if (period && period !== "daily") extra.push(`${period} shift`);
 
   switch (event.action) {
     case "balance.opening.recorded":
@@ -48,22 +51,34 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
     case "record.corrected":
       return {
         title: `${editor} corrected ${target || "a record"}${recipient ? ` for ${recipient}` : ""}`,
-        subtitle: `${value(details, "before")} → ${value(details, "after")}${value(details, "reason") ? ` · ${value(details, "reason")}` : ""}`,
-        meta: [date, period && `${period} shift`].filter(Boolean).join(" · "),
+        subtitle: `${formatAmount(value(details, "before"))} → ${formatAmount(value(details, "after"))}${value(details, "reason") ? ` · ${value(details, "reason")}` : ""}`,
+        meta: [date, period && period !== "daily" && `${period} shift`].filter(Boolean).join(" · "),
         tone: "warn" as const,
       };
+    case "transfer.confirmed":
+      return { title: `${editor} confirmed a transfer`, subtitle: "", meta: "", tone: "good" as const };
+    case "transfer.disputed":
+      return { title: `${editor} reported a transfer problem`, subtitle: value(details, "reason"), meta: "", tone: "warn" as const };
+    case "transfer.problem_reviewed":
+      return { title: `${editor} addressed a transfer problem`, subtitle: value(details, "note"), meta: "", tone: "neutral" as const };
+    case "transfer.initial_balance_corrected":
+      return { title: `${editor} corrected an initial balance`, subtitle: `${formatAmount(value(details, "before"))} -> ${formatAmount(value(details, "after"))} - ${value(details, "reason")}`, meta: "", tone: "warn" as const };
+    case "device.report_corrected":
+      return { title: `${editor} corrected ${value(details, "label") || "a report amount"}`, subtitle: `${formatAmount(value(details, "before"))} -> ${formatAmount(value(details, "after"))} ? ${value(details, "reason")}`, meta: "", tone: "warn" as const };
+    case "device.shift_review_reopened":
+      return { title: `${editor} reopened a shift after correcting its report`, subtitle: value(details, "reason"), meta: "", tone: "warn" as const };
     case "report.submitted":
       return { title: `${editor} submitted a ${period || "daily"} report`, subtitle: date, meta: "", tone: "good" as const };
     case "report.line.recorded":
       return { title: `${editor} recorded a ${type} balance`, subtitle: amount, meta: [date, period].filter(Boolean).join(" · "), tone: "neutral" as const };
     case "funding.created":
-      return { title: `${editor} sent funds${recipient ? ` to ${recipient}` : ""}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
+      return { title: `${editor} recorded money sent${recipient ? ` to ${recipient}` : " to a confirmer"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "receipt.created":
       return { title: `${editor} recorded funds received`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "allocation.created":
-      return { title: `${editor} allocated funds${recipient ? ` to ${recipient}` : ""}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
+      return { title: `${editor} recorded money sent${recipient ? ` to ${recipient}` : " to a cashier"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "allocation.acknowledged":
-      return { title: `${editor} responded to an allocation`, subtitle: `${value(details, "status").replaceAll("_", " ")}${value(details, "note") ? ` · ${value(details, "note")}` : ""}`, meta: date, tone: "neutral" as const };
+      return { title: `${editor} responded to money sent to a cashier`, subtitle: `${value(details, "status").replaceAll("_", " ")}${value(details, "note") ? ` · ${value(details, "note")}` : ""}`, meta: date, tone: "neutral" as const };
     case "staff.invited":
       return { title: `${editor} invited ${recipient || "a team member"}`, subtitle: value(details, "role").replaceAll("_", " "), meta: "", tone: "neutral" as const };
     case "staff.deactivated":
@@ -137,7 +152,10 @@ export async function ActivityView({
               return (
                 <li key={event.id} className="activity-item">
                   <span className={`activity-dot ${item.tone}`} aria-hidden="true"><Clock3 size={16} /></span>
-                  <div><div className="activity-item-title"><strong>{item.title}</strong><Badge tone={item.tone}>{event.action === "record.corrected" ? "Edit" : "Recorded"}</Badge></div>{item.subtitle && <p>{item.subtitle}</p>}{item.meta && <small>{item.meta}</small>}</div>
+                  <div><div className="activity-item-title"><strong>{item.title}</strong><Badge tone={item.tone}>{event.action === "record.corrected" ? "Edit" : "Recorded"}</Badge></div>{item.subtitle && <p>{item.subtitle}</p>}{item.meta && <small>{item.meta}</small>}
+                    {actor.role === "company_admin" && event.action === "device.shift_reviewed" && Boolean(event.details.balance_reviews) && typeof event.details.balance_reviews === "object" && !Array.isArray(event.details.balance_reviews) && <details><summary>Reviewed balances and notes</summary>{Object.entries(event.details.balance_reviews as Record<string, unknown>).map(([id, raw]) => { const review = raw && typeof raw === "object" ? raw as Details : {}; return <p key={id}>{typeNames.get(id) ?? "Balance"}: expected {String(review.expected ?? "unavailable")}, actual {String(review.actual ?? "unavailable")}{typeof review.note === "string" && review.note && ` — ${review.note}`}</p>; })}</details>}
+                    {actor.role === "company_admin" && event.action === "device.shift_review_reopened" && Array.isArray(event.details.previous_review) && <details><summary>Previous approval</summary>{event.details.previous_review.map((raw, index) => { const review = raw && typeof raw === "object" ? raw as Details : {}; const id = value(review, "balance_type_id"); return <p key={id || index}>{typeNames.get(id) ?? "Balance"}: expected {String(review.expected_closing ?? "unavailable")}, actual {String(review.actual_closing ?? "unavailable")}{typeof review.review_note === "string" && review.review_note && ` — ${review.review_note}`}</p>; })}</details>}
+                  </div>
                   <time dateTime={event.created_at}>{displayTime(event.created_at, timezone)}</time>
                 </li>
               );

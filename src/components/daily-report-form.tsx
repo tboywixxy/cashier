@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { submitReport } from "@/app/actions";
 import { SubmitButton } from "@/components/submit-button";
 import { displayDate } from "@/lib/format";
 import Link from "next/link";
+import { AmountInput } from "@/components/amount-input";
+import { formatAmount } from "@/lib/amount-format";
 
 type BalanceType = { id: string; name: string };
 type SavedReport = {
   id: string;
-  period: "morning" | "night";
+  period: "morning" | "night" | "daily";
   notes: string;
   submitted_at: string;
   lines: { balance_type_id: string; amount: string; corrected: boolean }[];
@@ -17,28 +19,38 @@ type SavedReport = {
 
 export function DailyReportForm({
   today,
+  initialPeriod,
   types,
   allTypes,
   submittedToday,
 }: {
   today: string;
+  initialPeriod?: "morning" | "night";
   types: BalanceType[];
   allTypes: BalanceType[];
   submittedToday: string[];
 }) {
   const [businessDate, setBusinessDate] = useState(today);
-  const [period, setPeriod] = useState<"morning" | "night" | null>(null);
+  const [period, setPeriod] = useState<"morning" | "night" | null>(initialPeriod ?? null);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [checkedDate, setCheckedDate] = useState("");
   const [reports, setReports] = useState<SavedReport[]>([]);
+  const [limits, setLimits] = useState<Record<string, string>>({});
   const [checking, setChecking] = useState(true);
   const [checkError, setCheckError] = useState("");
   const [retryKey, setRetryKey] = useState(0);
+  const [submission, submitAction, isPending] = useActionState(submitReport, { error: null });
+  const submitting = useRef(false);
   const completed = types.filter((type) => amounts[type.id]?.trim()).length;
+  const missingNames = types.filter((type) => !amounts[type.id]?.trim()).map((type) => type.name);
   const submittedPeriods = checkedDate === businessDate
     ? reports.map((report) => report.period)
     : businessDate === today ? submittedToday : [];
   const alreadySubmitted = period !== null && submittedPeriods.includes(period);
+
+  useEffect(() => {
+    if (!isPending) submitting.current = false;
+  }, [isPending]);
 
   useEffect(() => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) return;
@@ -50,10 +62,11 @@ export function DailyReportForm({
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "Could not check reports for this date.");
-        return body as { reports: SavedReport[] };
+        return body as { reports: SavedReport[]; limits: { balance_type_id: string; allocated: string }[] };
       })
       .then((body) => {
         setReports(body.reports);
+        setLimits(Object.fromEntries(body.limits.map((limit) => [limit.balance_type_id, limit.allocated])));
         setCheckedDate(businessDate);
         setCheckError("");
       })
@@ -71,12 +84,16 @@ export function DailyReportForm({
     setPeriod(null);
     setCheckedDate("");
     setReports([]);
+    setLimits({});
     setCheckError("");
     setChecking(/^\d{4}-\d{2}-\d{2}$/.test(value));
   }
 
   return (
-    <form action={submitReport} className="guided-form report-form">
+    <form action={submitAction} className="guided-form report-form" data-managed-submit onSubmit={(event) => {
+      if (submitting.current) event.preventDefault();
+      else submitting.current = true;
+    }}>
       <input type="hidden" name="return_to" value="/dashboard?tab=reports" />
       <div className="form-step">
         <span className="step-number">1</span>
@@ -111,11 +128,11 @@ export function DailyReportForm({
             <div className="report-existing-grid">
               {reports.map((report) => (
                 <div className="report-existing-card" key={report.id}>
-                  <div className="report-existing-head"><strong>{report.period === "morning" ? "Morning" : "Night"}</strong><span>Submitted</span></div>
+                  <div className="report-existing-head"><strong>{report.period === "daily" ? "Daily (previous format)" : report.period === "morning" ? "Morning" : "Night"}</strong><span>Submitted</span></div>
                   {report.lines.map((line) => (
                     <div className="report-existing-line" key={line.balance_type_id}>
                       <span>{allTypes.find((type) => type.id === line.balance_type_id)?.name ?? "Balance"}{line.corrected ? " · corrected" : ""}</span>
-                      <strong>{line.amount}</strong>
+                      <strong>{formatAmount(line.amount)}</strong>
                     </div>
                   ))}
                   {report.notes && <p className="tiny">{report.notes}</p>}
@@ -141,7 +158,8 @@ export function DailyReportForm({
           <div className="balance-input" key={type.id}>
             <input type="hidden" name="type_id" value={type.id} />
             <label htmlFor={`amount-${type.id}`}>{type.name}</label>
-            <div className="amount-input-wrap"><span aria-hidden="true">Amount</span><input id={`amount-${type.id}`} name="line_amount" inputMode="decimal" placeholder="0.00" required value={amounts[type.id] ?? ""} onChange={(event) => setAmounts((previous) => ({ ...previous, [type.id]: event.target.value }))} /></div>
+            <small className="tiny">Allocated through this date: {checkedDate === businessDate ? formatAmount(limits[type.id] ?? "0") : "Checking..."}</small>
+            <div className="amount-input-wrap"><span aria-hidden="true">Amount</span><AmountInput id={`amount-${type.id}`} name="line_amount" min="0" max={checkedDate === businessDate ? limits[type.id] ?? "0" : undefined} placeholder="0.00" required value={amounts[type.id] ?? ""} onValueChange={(entered) => setAmounts((previous) => ({ ...previous, [type.id]: entered }))} /></div>
           </div>
         ))}
       </div>
@@ -150,6 +168,9 @@ export function DailyReportForm({
         <textarea id="report_notes" name="notes" placeholder="Add context your admin should know about this shift." />
       </div>
       {alreadySubmitted && <p className="form-warning" role="status">This shift was already submitted for {displayDate(businessDate)}. Choose the other shift or another day.</p>}
+      {submission.error && <p className="form-warning" role="alert">{submission.error}</p>}
+      {!period && !checking && !checkError && <p className="form-warning" role="status">Choose Morning or Night before submitting.</p>}
+      {period && missingNames.length > 0 && !checking && !checkError && !alreadySubmitted && <p className="form-warning" role="status">Enter {missingNames.join(", ")} before submitting. Enter 0 if a balance is empty.</p>}
       <div className="form-footer">
         <p>After submission, changes are recorded as corrections so the history stays clear.</p>
         <SubmitButton pendingLabel="Submitting report…" disabled={!types.length || !period || checking || !!checkError || alreadySubmitted || completed !== types.length}>Submit report</SubmitButton>

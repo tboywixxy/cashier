@@ -9,12 +9,14 @@ export function CustomSelect({
   options,
   defaultValue,
   required = true,
+  onValueChange,
 }: {
   label: string;
   name: string;
   options: { value: string; label: string }[];
   defaultValue?: string;
   required?: boolean;
+  onValueChange?: (value: string) => void;
 }) {
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -48,6 +50,7 @@ export function CustomSelect({
 
   const choose = (index: number) => {
     setValue(options[index].value);
+    onValueChange?.(options[index].value);
     setActiveIndex(index);
     setOpen(false);
     triggerRef.current?.focus();

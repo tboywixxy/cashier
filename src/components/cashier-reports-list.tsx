@@ -11,6 +11,7 @@ export type CashierReportItem = {
   summary: string;
   notes: string;
   details: ReactNode;
+  missing?: boolean;
 };
 
 export function CashierReportsList({ items }: { items: CashierReportItem[] }) {
@@ -56,8 +57,16 @@ export function CashierReportsList({ items }: { items: CashierReportItem[] }) {
   return (
     <>
       <div className="report-list">
-        <div className="report-list-header" aria-hidden="true"><span>Date</span><span>Shift</span><span>Details</span><span>Submitted</span><span /></div>
-        {items.map((item) => (
+        <div className="report-list-header" aria-hidden="true"><span>Date</span><span>Report</span><span>Details</span><span>Submitted</span><span /></div>
+        {items.map((item) => item.missing ? (
+          <div key={item.id} className="report-list-row report-list-row-missing">
+            <strong>{item.date}</strong>
+            <span className="report-list-shift">No record inputted</span>
+            <span className="report-list-summary">—</span>
+            <span className="report-list-time">—</span>
+            <span />
+          </div>
+        ) : (
           <button
             key={item.id}
             type="button"

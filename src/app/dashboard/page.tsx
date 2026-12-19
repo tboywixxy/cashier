@@ -12,6 +12,8 @@ export default function Dashboard({
     cashier?: string;
     q?: string;
     tab?: string;
+    assignment?: string;
+    step?: string;
   }>;
 }) {
   return <DashboardScreen section="overview" searchParams={searchParams} />;

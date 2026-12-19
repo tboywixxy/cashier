@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { NavigationProgress } from "@/components/navigation-progress";
+import { FormSubmissionFeedback } from "@/components/form-submission-feedback";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,6 +15,7 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <Suspense fallback={null}><NavigationProgress /></Suspense>
+        <Suspense fallback={null}><FormSubmissionFeedback /></Suspense>
         {children}
       </body>
     </html>

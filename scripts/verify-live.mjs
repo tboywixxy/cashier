@@ -158,34 +158,30 @@ assert.equal(
   "cashier cannot see funding",
 );
 
-const receipt = check(
-  await confirmerA.client
-    .from("receipts")
-    .insert({
-      company_id: a,
-      funding_id: funding,
-      balance_type_id: typeA,
-      business_date: "2026-12-14",
-      amount: "90.00",
-      created_by: confirmerA.id,
-    })
-    .select("id")
-    .single(),
-).id;
-const allocation = check(
-  await confirmerA.client
-    .from("allocations")
-    .insert({
-      company_id: a,
-      cashier_id: cashierA.id,
-      balance_type_id: typeA,
-      business_date: "2026-12-14",
-      amount: "20.00",
-      created_by: confirmerA.id,
-    })
-    .select("id")
-    .single(),
-).id;
+check(await confirmerA.client.rpc("set_confirmer_initial_balance", { p_type: typeA, p_amount: "0.00" }));
+const beforeReceipt = check(await confirmerA.client.rpc("confirmer_available")).find((item) => item.balance_type_id === typeA);
+assert.equal(beforeReceipt.available, "0.00", "pending funding is not available");
+check(await confirmerA.client.rpc("transfer_answer", { p_kind: "funding", p_id: funding, p_amount: "100.00", p_status: "confirmed", p_reason: "" }));
+const afterReceipt = check(await confirmerA.client.rpc("confirmer_available")).find((item) => item.balance_type_id === typeA);
+assert.equal(afterReceipt.available, "100.00", "confirmed funding increases availability");
+assert.ok((await confirmerA.client.rpc("transfer_answer", { p_kind: "funding", p_id: funding, p_amount: "100.00", p_status: "confirmed", p_reason: "" })).error, "duplicate confirmation is rejected");
+const device = check(await adminA.client.rpc("add_device", { p_name: `Test device ${suffix}` }));
+const assignment = check(await adminA.client.rpc("set_device_shift_assignment", { p_device: device, p_cashier: cashierA.id, p_period: "morning" }));
+const allocation = check(await confirmerA.client.rpc("record_assigned_allocation", {
+  p_assignment: assignment,
+  p_date: "2026-12-14",
+  p_sent_local: null,
+  p_type: typeA,
+  p_amount: "20.00",
+  p_reference: "",
+  p_notes: "",
+}));
+const shift = check(await cashierA.client.from("allocations").select("device_shift_id").eq("id", allocation).single()).device_shift_id;
+check(await cashierA.client.rpc("open_device_shift", { p_shift: shift, p_balances: [{ balance_type_id: typeA, amount: "0.00" }] }));
+const differingClose = [{ balance_type_id: typeA, reported_amount: "20.00", closing_amount: "1.00" }];
+assert.ok((await cashierA.client.rpc("submit_device_shift", { p_shift: shift, p_lines: null, p_notes: "" })).error, "null shift report is rejected");
+assert.ok((await cashierA.client.rpc("submit_device_shift", { p_shift: shift, p_lines: differingClose, p_notes: "" })).error, "pending receipt blocks closing");
+assert.equal(check(await cashierA.client.from("device_shifts").select("status").eq("id", shift).single()).status, "open");
 assert.equal(
   (await cashierA2.client.from("allocations").select("id").eq("id", allocation))
     .data?.length,
@@ -198,45 +194,50 @@ assert.equal(
   0,
   "other company cashier cannot see allocation",
 );
-assert.equal(
-  (
-    await cashierA.client
-      .from("acknowledgements")
-      .select("id")
-      .eq("allocation_id", allocation)
-  ).data?.length,
-  0,
-  "allocation starts unacknowledged",
-);
-check(
-  await cashierA.client
-    .from("acknowledgements")
-    .insert({
-      company_id: a,
-      allocation_id: allocation,
-      cashier_id: cashierA.id,
-      status: "difference",
-      note: "Fictitious short receipt",
-    }),
-);
+assert.equal(check(await confirmerA.client.rpc("confirmer_available")).find((item) => item.balance_type_id === typeA).available, "80.00", "pending allocation reserves funds");
+assert.ok((await cashierA2.client.rpc("transfer_answer", { p_kind: "allocation", p_id: allocation, p_amount: "20.00", p_status: "confirmed", p_reason: "" })).error, "only intended cashier can confirm");
+check(await cashierA.client.rpc("transfer_answer", { p_kind: "allocation", p_id: allocation, p_amount: "20.00", p_status: "disputed", p_reason: "Fictitious problem" }));
+assert.equal(check(await confirmerA.client.rpc("confirmer_available")).find((item) => item.balance_type_id === typeA).available, "80.00", "disputed allocation remains reserved");
+const dispute = check(await adminA.client.from("transfer_responses").select("id").eq("allocation_id", allocation).single()).id;
+check(await adminA.client.rpc("review_transfer_problem", { p_response: dispute, p_note: "Reviewed test problem" }));
+check(await cashierA.client.rpc("transfer_answer", { p_kind: "allocation", p_id: allocation, p_amount: "20.00", p_status: "confirmed", p_reason: "" }));
+assert.ok((await cashierA.client.rpc("transfer_answer", { p_kind: "allocation", p_id: allocation, p_amount: "20.00", p_status: "confirmed", p_reason: "" })).error, "duplicate confirmation is rejected");
+check(await cashierA.client.rpc("submit_device_shift", { p_shift: shift, p_lines: differingClose, p_notes: "Test shift" }));
+const differingReviews = { [typeA]: { opening: "0.00", received: "20.00", reported: "20.00", expected: "0.00", actual: "1.00", note: "" } };
+assert.ok((await adminA.client.rpc("review_device_shift_v2", { p_shift: shift, p_note: "", p_reviews: differingReviews, p_exclusions_ack: false })).error, "a closing difference requires a review note");
+differingReviews[typeA].note = "Count checked in isolated test";
+check(await adminA.client.rpc("review_device_shift_v2", { p_shift: shift, p_note: "", p_reviews: differingReviews, p_exclusions_ack: false }));
+assert.equal(check(await adminA.client.from("device_shifts").select("status").eq("id", shift).single()).status, "closed");
+const matchingShift = check(await cashierA.client.rpc("ensure_assigned_device_shift", { p_assignment: assignment, p_date: "2026-12-15" }));
+check(await cashierA.client.rpc("open_device_shift", { p_shift: matchingShift, p_balances: [{ balance_type_id: typeA, amount: "0.00" }] }));
+check(await cashierA.client.rpc("submit_device_shift", { p_shift: matchingShift, p_lines: [{ balance_type_id: typeA, reported_amount: "0.00", closing_amount: "0.00" }], p_notes: "Matching test" }));
+check(await adminA.client.rpc("review_device_shift_v2", { p_shift: matchingShift, p_note: "", p_reviews: { [typeA]: { opening: "0.00", received: "0.00", reported: "0.00", expected: "0.00", actual: "0.00", note: "" } }, p_exclusions_ack: false }));
+assert.equal(check(await adminA.client.from("device_shift_balances_app").select("expected_closing,actual_closing").eq("shift_id", matchingShift).eq("balance_type_id", typeA).single()).expected_closing, "0.00");
+const beforeExclusion = check(await confirmerA.client.rpc("confirmer_available")).find((item) => item.balance_type_id === typeA).available;
+check(await adminA.client.rpc("set_reconciliation_exclusion", { p_kind: "funding", p_id: funding, p_excluded: true, p_reason: "Isolated test transfer" }));
+check(await adminA.client.rpc("set_reconciliation_exclusion", { p_kind: "allocation", p_id: allocation, p_excluded: true, p_reason: "Isolated test transfer" }));
+assert.equal(check(await confirmerA.client.rpc("confirmer_available")).find((item) => item.balance_type_id === typeA).available, beforeExclusion, "reconciliation exclusions do not change operational funds");
+const cleanLedger = check(await adminA.client.rpc("reconciliation_confirmer_balances", { p_date: "2026-12-14" })).find((item) => item.balance_type_id === typeA && item.confirmer_id === confirmerA.id);
+assert.equal(Number(cleanLedger.received), 0);
+assert.equal(Number(cleanLedger.allocated), 0);
 const report = check(
   await cashierA.client.rpc("submit_daily_report", {
     p_date: "2026-12-14",
     p_period: "morning",
-    p_notes: "Test morning",
+    p_notes: "Test morning report",
     p_lines: [{ balance_type_id: typeA, amount: "20.00" }],
   }),
 );
 assert.ok(report, "morning report saved");
 assert.equal(
   (
-    await cashierA.client
+    await cashierA2.client
       .from("daily_reports")
       .select("id")
-      .eq("period", "night")
+      .eq("business_date", "2026-12-14")
   ).data?.length,
   0,
-  "night report is missing",
+  "second cashier report is missing",
 );
 assert.equal(
   (await cashierA2.client.from("daily_reports").select("id").eq("id", report))
@@ -272,19 +273,7 @@ assert.equal(
   "100.00",
   "funding cannot be overwritten",
 );
-check(
-  await adminA.client
-    .from("corrections")
-    .insert({
-      company_id: a,
-      target_kind: "funding",
-      target_id: funding,
-      original_amount: "0",
-      corrected_amount: "110.00",
-      reason: "Correct test amount",
-      author_id: adminA.id,
-    }),
-);
+assert.ok((await adminA.client.from("corrections").insert({ company_id: a, target_kind: "funding", target_id: funding, original_amount: "0", corrected_amount: "110.00", reason: "Confirmed transfer cannot change", author_id: adminA.id })).error, "confirmed funding cannot be changed");
 assert.equal(
   (await platform.client.from("corrections").select("id")).data?.length,
   0,
@@ -343,11 +332,7 @@ assert.equal(
   1,
   "expired company can read history",
 );
-assert.ok(
-  (await adminA.client.from("receipts").select("id").eq("id", receipt)).data
-    ?.length,
-  "admin sees mismatched receipt",
-);
+assert.ok((await adminA.client.from("transfer_responses").select("id").eq("funding_id", funding)).data?.length, "admin sees funding confirmation");
 console.log(
   "Live RLS and workflow checks passed for four roles and two companies.",
 );

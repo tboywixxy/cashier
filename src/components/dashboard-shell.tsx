@@ -35,13 +35,23 @@ export function DashboardShell({
     const sidebar = sidebarRef.current;
     if (!shell || !sidebar) return;
     const updateHeight = () => shell.style.setProperty("--dashboard-sidebar-height", `${sidebar.getBoundingClientRect().height}px`);
+    const intro = shell.querySelector<HTMLElement>(".dashboard-intro");
+    const updateIntroHeight = () => {
+      if (intro) shell.style.setProperty("--dashboard-intro-height", `${intro.getBoundingClientRect().height}px`);
+    };
     updateHeight();
+    updateIntroHeight();
     const observer = new ResizeObserver(updateHeight);
+    const introObserver = new ResizeObserver(updateIntroHeight);
     observer.observe(sidebar);
+    if (intro) introObserver.observe(intro);
     window.addEventListener("resize", updateHeight);
+    window.addEventListener("resize", updateIntroHeight);
     return () => {
       observer.disconnect();
+      introObserver.disconnect();
       window.removeEventListener("resize", updateHeight);
+      window.removeEventListener("resize", updateIntroHeight);
     };
   }, []);
 

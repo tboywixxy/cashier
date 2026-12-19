@@ -5,6 +5,7 @@ export type DashboardTab = {
   label: string;
   href: string;
   count?: number;
+  separate?: boolean;
 };
 
 export function DashboardTabs({
@@ -22,7 +23,7 @@ export function DashboardTabs({
         <Link
           key={item.key}
           href={item.href}
-          className={`dashboard-tab${active === item.key ? " active" : ""}`}
+          className={`dashboard-tab${item.separate ? " dashboard-tab-separated" : ""}${active === item.key ? " active" : ""}`}
           aria-current={active === item.key ? "page" : undefined}
         >
           {item.label}

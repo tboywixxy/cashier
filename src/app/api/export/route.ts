@@ -82,6 +82,7 @@ const columns = {
     "details",
     "created_at",
   ],
+  reconciliation_exclusion_events: ["id", "company_id", "target_kind", "target_id", "excluded", "reason", "actor_id", "created_at"],
 } as const;
 type Table = keyof typeof columns;
 const sources: Record<Table, string> = {
@@ -94,6 +95,7 @@ const sources: Record<Table, string> = {
   balance_snapshots: "balance_snapshots_app",
   corrections: "corrections_app",
   audit_events: "audit_events",
+  reconciliation_exclusion_events: "reconciliation_exclusion_events",
 };
 function cell(value: unknown) {
   let text = value && typeof value === "object" ? JSON.stringify(value) : String(value ?? "");
