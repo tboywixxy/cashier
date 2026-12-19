@@ -2,6 +2,8 @@
 
 Multi-company cashier records MVP built with Next.js App Router, TypeScript, Tailwind CSS, Supabase Auth, and PostgreSQL RLS. Companies share the same application and are isolated by `company_id` policies. E-dollar Group can be created through the platform dashboard; the source does not hardcode it.
 
+**Launch status:** The owner has identified the existing operational workspace as test data. Keep that workspace and its history separate; do not use the reconciliation-only exclusion procedure below to create clean production balances. See [the launch checklist](docs/launch-checklist.md) for the proposed separate production project, ordered migrations through 021, onboarding, verification and rollback gates. Production is not yet ready and no deployment or migration is authorized by this document.
+
 ## Device shift work in progress
 
 The device shift, transfer, reconciliation, and review migrations through `202612180016` are drafts. Review them together and test the full workflow in an isolated project before applying them to live data. On an existing database, apply only the missing migrations in filename order; do not rerun `deploy_device_transfer.sql`. Migration `202612180016` disables the old approval RPC and requires the updated app; until it is applied, the updated review screen keeps approval disabled.

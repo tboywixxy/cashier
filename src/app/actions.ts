@@ -22,7 +22,7 @@ import {
   uuid,
 } from "@/lib/validation";
 
-async function perform(work: () => Promise<void>, destination = "/dashboard") {
+async function perform(work: () => Promise<void>, destination = "/dashboard", allocationRequest?: FormDataEntryValue | null) {
   try {
     await work();
   } catch (error) {
@@ -34,19 +34,30 @@ async function perform(work: () => Promise<void>, destination = "/dashboard") {
       details: details.details,
       hint: details.hint,
     } : error);
-    redirect(withNotice(destination, "error", errorMessage(error, "We couldn’t save your changes. Please try again.")));
+    const message = errorMessage(error, "We couldn’t save your changes. Please try again.");
+    redirect(withNotice(destination, "error", allocationRequest && message === "Connection lost. Check your internet and try again."
+      ? "The transfer may have been saved, but we could not confirm it. Check transfer history before retrying with the same details."
+      : message));
   }
-  revalidatePath(destination.split("?")[0]);
-  redirect(withNotice(destination, "success", "Changes saved successfully."));
+  // A cache refresh failure cannot undo a completed database transaction.
+  if (allocationRequest) {
+    try { revalidatePath(destination.split("?")[0]); }
+    catch (error) { console.error("Dashboard refresh failed after transfer was saved", error); }
+  } else {
+    revalidatePath(destination.split("?")[0]);
+  }
+  redirect(withNotice(destination, "success", allocationRequest ? "Transfer saved successfully." : "Changes saved successfully.", allocationRequest));
 }
 function withNotice(
   destination: string,
   kind: "error" | "success",
   message: string,
+  allocationRequest?: FormDataEntryValue | null,
 ) {
   const url = new URL(destination, "https://dashboard.invalid");
   url.searchParams.set(kind, message);
   url.searchParams.set("notice_id", randomUUID());
+  if (kind === "success" && typeof allocationRequest === "string") url.searchParams.set("allocation_saved", allocationRequest);
   return `${url.pathname}${url.search}${url.hash}`;
 }
 function dashboardDestination(
@@ -493,7 +504,8 @@ export async function recordReceipt(form: FormData) {
 export async function recordAllocation(form: FormData) {
   await perform(async () => {
     const { supabase } = await requireActor(["confirmer"]);
-    fail((await supabase.rpc("record_assigned_allocation", {
+    fail((await supabase.rpc("record_assigned_allocation_v2", {
+      p_request: uuid(form.get("request_id"), "submission"),
       p_assignment: uuid(form.get("device_shift_assignment_id"), "shift assignment"),
       p_date: date(form.get("business_date")),
       p_sent_local: sentLocal(form.get("sent_local")),
@@ -502,7 +514,7 @@ export async function recordAllocation(form: FormData) {
       p_reference: optional(form.get("reference"), 100),
       p_notes: optional(form.get("notes")),
     })).error);
-  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=allocate"));
+  }, dashboardDestination(form.get("return_to"), "/dashboard?tab=allocate"), form.get("request_id"));
 }
 export async function acknowledge(form: FormData) {
   await perform(async () => {

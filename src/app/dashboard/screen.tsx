@@ -31,6 +31,7 @@ import { CashierHistoryView } from "./cashier-history-view";
 import { ProfileView } from "./profile-view";
 import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { DashboardRefresh } from "@/components/dashboard-refresh";
+import { DashboardLoading } from "@/components/dashboard-loading";
 import { businessToday } from "@/lib/format";
 import { cookies } from "next/headers";
 import { RoleDatePicker } from "@/components/role-date-picker";
@@ -57,6 +58,7 @@ async function DashboardPanels({
   assignment,
   step,
   direction,
+  transferSaved,
 }: Awaited<ReturnType<typeof requireActor>> & {
   section: AdminSection;
   date?: string;
@@ -73,6 +75,7 @@ async function DashboardPanels({
   assignment?: string;
   step?: string;
   direction?: string;
+  transferSaved?: boolean;
 }) {
   let content: React.ReactNode = null;
   let failure: string | null = null;
@@ -111,7 +114,7 @@ async function DashboardPanels({
       <div className="span12">{platformBody}</div>
     </div>;
   }
-  return failure ? <DashboardDataError message={failure} /> : content;
+  return failure ? <DashboardDataError message={failure} transferSaved={transferSaved} /> : content;
 }
 
 export default async function DashboardScreen({
@@ -123,6 +126,7 @@ export default async function DashboardScreen({
     error?: string;
     success?: string;
     notice_id?: string;
+    allocation_saved?: string;
     date?: string;
     cashier?: string;
     q?: string;
@@ -175,8 +179,26 @@ export default async function DashboardScreen({
           : section === "activity" ? "Activity history" : section === "history" ? "Shift history" : "My shift";
   return (
     <DashboardShell
+      header={<>
+          <div className="dashboard-intro-left">
+            <h2>{title}</h2>
+            {headerDate && <span className="dashboard-intro-date">{new Intl.DateTimeFormat("en-US", {
+              weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
+            }).format(new Date(`${headerDate}T12:00:00Z`))}</span>}
+          </div>
+          <div className="dashboard-header-actions">
+          {roleDate && (actor.role === "confirmer" || actor.role === "cashier") && <RoleDatePicker key={`${actor.role}:${roleDate}`} date={roleDate} role={actor.role} />}
+          <DashboardRefresh />
+          <form action={signOut}>
+            <button className="dashboard-signout" type="submit" aria-label="Sign out">
+              <LogOut size={16} aria-hidden="true" />
+              <small>Sign out</small>
+            </button>
+          </form>
+          </div>
+      </>}
       brand={<Link className="company-brand" href="/dashboard" aria-label="E-Dollar Group dashboard">
-        <Image className="brand-full" src="/brand/e-dollar-full.png" alt="" width={360} height={120} priority />
+        <span className="brand-full" aria-hidden="true">E-Dollar<small>Group</small></span>
         <Image className="brand-symbol" src="/brand/e-dollar-mark.png" alt="" width={56} height={56} priority />
       </Link>}
       navigation={<>
@@ -239,28 +261,10 @@ export default async function DashboardScreen({
         </Link>}
     >
         {actor.role === "company_admin" && company?.timezone_detected_at === null && <DetectCompanyTimezone companyId={company.id} />}
-        <div className="dashboard-intro">
-          <div className="dashboard-intro-left">
-            <h2>{title}</h2>
-            {headerDate && <span className="dashboard-intro-date">{new Intl.DateTimeFormat("en-US", {
-              weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
-            }).format(new Date(`${headerDate}T12:00:00Z`))}</span>}
-          </div>
-          <div className="dashboard-header-actions">
-          {roleDate && (actor.role === "confirmer" || actor.role === "cashier") && <RoleDatePicker date={roleDate} role={actor.role} />}
-          <DashboardRefresh />
-          <form action={signOut}>
-            <button className="dashboard-signout" type="submit" aria-label="Sign out">
-              <LogOut size={16} aria-hidden="true" />
-              <small>Sign out</small>
-            </button>
-          </form>
-          </div>
-        </div>
         <Notice error={params.error} success={params.success} noticeId={params.notice_id} />
         <RefreshOnReturn route={`/dashboard${section === "overview" ? "" : `/${section}`}?${new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string")).toString()}`} />
-        <Suspense fallback={<p className="dashboard-loading" role="status">Loading dashboard records…</p>}>
-        <DashboardPanels shift={params.shift} testDate={roleDate ?? undefined}
+        <Suspense fallback={<DashboardLoading />}>
+        <DashboardPanels shift={params.shift} testDate={roleDate ?? undefined} transferSaved={Boolean(params.success && /^[0-9a-f-]{36}$/i.test(params.allocation_saved ?? ""))}
             record={params.record}
             assignment={params.assignment}
             step={params.step}

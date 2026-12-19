@@ -111,6 +111,7 @@ test("deletion actions validate form and role, use caller JWT scope, and call Au
           return denied ? { error: { code: "42501" } } : { data: { id: "saved-request", user_ids: [targetId] }, error: null };
         } } };
       } },
+      "@/lib/account-deletion": { getDeletionState: async () => ({ staff: [], companies: [] }) },
       "@/lib/supabase/admin": { createAdminClient() { calls.push(["service"]); return "server-client"; } },
       "@/lib/delete-auth-accounts.mjs": { async deleteAuthAccounts(admin, request) {
         calls.push(["delete", admin, request]);
@@ -375,4 +376,47 @@ test("the actual callback page scrubs tokens before SDK creation and handles a o
   assert.equal(await finished, "/set-password");
   assert.equal(sdkCreations, 1);
   assert.equal(exchanges, 1);
+});
+
+test("funding amounts must be strictly positive before the database write", () => {
+  for (const value of ["0", "0.0", "0.00", "-1", "1.001"]) {
+    assert.throws(() => validation.amount(value), /greater than zero/);
+  }
+  assert.equal(validation.amount("0.01"), "0.01");
+  assert.equal(validation.amount("100.00"), "100.00");
+  assert.equal(validation.amount("0.00", true), "0.00", "zero remains valid for closing balances");
+});
+
+test("allocation feedback distinguishes a saved transfer from an uncertain request", async () => {
+  const request="00000000-0000-4000-8000-000000000001";
+  const form=formData({ request_id: request, device_shift_assignment_id:"00000000-0000-4000-8000-000000000002", balance_type_id:"00000000-0000-4000-8000-000000000003", business_date:"2026-12-19", sent_local:"2026-12-19T12:00", amount:"5.00", reference:"", notes:"", return_to:"/dashboard?tab=allocate" });
+  function setup(rpcError, refreshFails) {
+    const calls=[];
+    const actions=loadSource("src/app/actions.ts", {
+      "next/cache": { revalidatePath() { if(refreshFails) throw new Error("refresh failed"); } },
+      "next/navigation": navigation,
+      "@/lib/auth": { async requireActor() { return { supabase: { async rpc(name, payload) { calls.push({name,payload}); return {error:rpcError}; } } }; } },
+      "@/lib/supabase/admin": {}, "@/lib/account-deletion": {}, "@/lib/app-url.mjs": {},
+      "@/lib/validation": validation, "@/lib/format": {}, "@/lib/cashier-allocations": {},
+      "@/lib/money.mjs": {}, "@/lib/admin-transfer-filter.mjs": {},
+    });
+    return {actions,calls};
+  }
+  const saved=setup(null,true);
+  await assert.rejects(saved.actions.recordAllocation(form), error => {
+    const url=new URL(error.destination,production);
+    return error instanceof Redirect && url.searchParams.get("allocation_saved")===request && url.searchParams.get("success")==="Transfer saved successfully.";
+  });
+  assert.equal(saved.calls.length,1);
+  assert.equal(saved.calls[0].payload.p_request,request);
+  const uncertain=setup({message:"fetch failed"},false);
+  await assert.rejects(uncertain.actions.recordAllocation(form), error => {
+    const url=new URL(error.destination,production);
+    return error instanceof Redirect && /may have been saved/.test(url.searchParams.get("error")) && !url.searchParams.has("allocation_saved");
+  });
+  const rejected=setup({message:"Insufficient available balance for this business date"},false);
+  await assert.rejects(rejected.actions.recordAllocation(form), error => {
+    const url=new URL(error.destination,production);
+    return error instanceof Redirect && /exceeds the available balance/.test(url.searchParams.get("error")) && !url.searchParams.has("allocation_saved");
+  });
 });

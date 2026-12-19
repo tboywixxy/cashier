@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { FormSubmissionFeedback } from "@/components/form-submission-feedback";
+import "@fontsource-variable/inter";
 import "./globals.css";
 
 export const metadata: Metadata = {

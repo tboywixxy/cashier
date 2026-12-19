@@ -1,3 +1,5 @@
-﻿export default function LoadingDashboard() {
-  return <main className="dashboard-loading" role="status">Loading dashboard…</main>;
+﻿import { DashboardLoading } from "@/components/dashboard-loading";
+
+export default function LoadingDashboard() {
+  return <DashboardLoading fullPage />;
 }

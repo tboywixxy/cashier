@@ -16,11 +16,13 @@ const getSnapshot = () => window.localStorage.getItem(storageKey) === "true";
 const getServerSnapshot = () => false;
 
 export function DashboardShell({
+  header,
   brand,
   navigation,
   footer,
   children,
 }: {
+  header?: React.ReactNode;
   brand: React.ReactNode;
   navigation: React.ReactNode;
   footer: React.ReactNode;
@@ -123,10 +125,13 @@ export function DashboardShell({
         {footer}
       </aside>
       <div className="dashboard-main" inert={menuOpen}>
-        <div className="mobile-dashboard-bar">
-          <button ref={menuButtonRef} className="mobile-menu-button" type="button" onClick={() => setMenuOpen(true)} aria-label="Open navigation menu" aria-expanded={menuOpen} aria-controls="dashboard-sidebar"><Menu size={23} /></button>
-          <span>Cashier Records</span>
-        </div>
+        <header className={header ? "dashboard-intro" : "mobile-dashboard-bar"}>
+          <div className="mobile-dashboard-brand">
+            <button ref={menuButtonRef} className="mobile-menu-button" type="button" onClick={() => setMenuOpen(true)} aria-label="Open navigation menu" aria-expanded={menuOpen} aria-controls="dashboard-sidebar"><Menu size={23} /></button>
+            <span>Cashier Records</span>
+          </div>
+          {header}
+        </header>
         {children}
       </div>
     </main>

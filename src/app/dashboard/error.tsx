@@ -16,9 +16,9 @@ export default function ErrorPage({ reset }: { error: Error; reset: () => void }
       footer={null}
     >
         <header className="dashboard-topbar"><h1>Cashier Records</h1></header>
-        <Toast error="We couldn’t load this page. Please try again." />
+        <Toast error="We couldn’t load this page. A recent transfer may already have been saved." />
         <div className="dashboard-data-error">
-          <p>We couldn’t load this page right now.</p>
+          <p>We couldn’t load this page right now. If you just submitted a transfer, check transfer history before submitting it again.</p>
           <button className="btn secondary small" type="button" onClick={reset}>Try again</button>
         </div>
     </DashboardShell>

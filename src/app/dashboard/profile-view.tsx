@@ -8,7 +8,7 @@ type Client = Awaited<ReturnType<typeof createClient>>;
 
 const roleNames: Record<Actor["role"], string> = {
   platform_admin: "Platform admin",
-  company_admin: "Company admin",
+  company_admin: "Admin",
   confirmer: "Confirmer",
   cashier: "Cashier",
 };

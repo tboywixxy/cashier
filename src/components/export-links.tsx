@@ -4,8 +4,16 @@ import { useRef, useState } from "react";
 import { Toast } from "@/components/toast";
 
 const tables = [
-  "fundings", "receipts", "allocations", "acknowledgements",
-  "daily_reports", "report_lines", "balance_snapshots", "corrections", "audit_events", "reconciliation_exclusion_events",
+  { id: "fundings", label: "Funds sent to confirmers" },
+  { id: "receipts", label: "Previous receipt records" },
+  { id: "allocations", label: "Funds sent to cashiers" },
+  { id: "acknowledgements", label: "Previous cashier confirmations" },
+  { id: "daily_reports", label: "Daily reports" },
+  { id: "report_lines", label: "Daily report amounts" },
+  { id: "balance_snapshots", label: "Recorded balance history" },
+  { id: "corrections", label: "Amount corrections" },
+  { id: "audit_events", label: "Activity history" },
+  { id: "reconciliation_exclusion_events", label: "Reconciliation inclusion history" },
 ];
 
 export function ExportLinks() {
@@ -35,7 +43,7 @@ export function ExportLinks() {
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setSuccess(`${table.replaceAll("_", " ")} CSV downloaded.`);
+      setSuccess(`${tables.find((item) => item.id === table)?.label ?? "Records"} downloaded.`);
     } catch (cause) {
       setError(cause instanceof TypeError ? "Connection lost. Check your internet and try again." : cause instanceof Error ? cause.message : "Export failed. Please try again.");
     } finally {
@@ -49,10 +57,10 @@ export function ExportLinks() {
       <Toast key={error ?? success ?? ""} error={error ?? undefined} success={success ?? undefined} />
       <p className="tiny">These exports contain all records, including transfers excluded from reconciliation. Export reconciliation exclusion events alongside transfer records to identify exclusions.</p>
       <div className="inline">
-        {tables.map((table) => (
+        {tables.map(({ id: table, label }) => (
           <button className="btn secondary small" type="button" key={table} disabled={busy !== null} onClick={() => download(table)}>
             {busy === table && <span className="button-spinner" aria-hidden="true" />}
-            {busy === table ? "Preparing…" : `${table.replaceAll("_", " ")} CSV`}
+            {busy === table ? "Preparing…" : `${label} (CSV)`}
           </button>
         ))}
       </div>

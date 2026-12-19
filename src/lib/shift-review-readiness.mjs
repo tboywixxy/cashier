@@ -2,7 +2,7 @@ export function reviewBlockReason({ capabilityReady, exclusionStatusKnown, isClo
   if (!capabilityReady) return "Approval is unavailable until the shift review database update is installed.";
   if (!exclusionStatusKnown) return "Reconciliation status is unavailable. Approval is disabled until exclusion records can be checked.";
   if (!rows.length || (isClosing && rows.some((row) => row.expected === null || row.actual === null)))
-    return "Reconciliation is incomplete. A linked report and device closing are required for every balance type before approval.";
+    return "Reconciliation is incomplete. A linked report and actual closing balance are required for every balance type before approval.";
   return null;
 }
 

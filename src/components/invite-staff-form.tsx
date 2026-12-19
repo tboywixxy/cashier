@@ -18,7 +18,7 @@ export function InviteStaffForm() {
       <Field label="Full name" name="full_name" required />
       <Field label="Email" name="email" type="email" required />
       <Select label="Role" name="role" options={[
-        { value: "company_admin", label: "Company admin" },
+        { value: "company_admin", label: "Admin" },
         { value: "confirmer", label: "Confirmer" },
         { value: "cashier", label: "Cashier" },
       ]} />

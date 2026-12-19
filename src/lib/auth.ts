@@ -23,11 +23,11 @@ export async function getActor(client?: Awaited<ReturnType<typeof createClient>>
     .eq("id", claims.claims.sub)
     .maybeSingle();
   if (profileError)
-    return denied("We couldn’t load your staff profile. Please try again or contact your company administrator.");
+    return denied("We couldn’t load your staff profile. Please try again or contact your admin.");
   if (!actor)
-    return denied("Your email and password were accepted, but this account has no staff profile. Sign in with your invited staff address or ask your company administrator for help.");
+    return denied("Your email and password were accepted, but this account has no staff profile. Sign in with your invited staff address or ask your admin for help.");
   if (!actor.active)
-    return denied("Your staff account is inactive. Please contact your company administrator.");
+    return denied("Your staff account is inactive. Please contact your admin.");
   return { supabase, actor: actor as Actor, accessError: null };
 }
 

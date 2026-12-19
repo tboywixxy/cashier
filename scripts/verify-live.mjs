@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -167,7 +167,8 @@ assert.equal(afterReceipt.available, "100.00", "confirmed funding increases avai
 assert.ok((await confirmerA.client.rpc("transfer_answer", { p_kind: "funding", p_id: funding, p_amount: "100.00", p_status: "confirmed", p_reason: "" })).error, "duplicate confirmation is rejected");
 const device = check(await adminA.client.rpc("add_device", { p_name: `Test device ${suffix}` }));
 const assignment = check(await adminA.client.rpc("set_device_shift_assignment", { p_device: device, p_cashier: cashierA.id, p_period: "morning" }));
-const allocation = check(await confirmerA.client.rpc("record_assigned_allocation", {
+const allocation = check(await confirmerA.client.rpc("record_assigned_allocation_v2", {
+  p_request: randomUUID(),
   p_assignment: assignment,
   p_date: "2026-12-14",
   p_sent_local: null,
@@ -301,6 +302,18 @@ assert.equal(
   1,
   "reactivated cashier regains access",
 );
+
+// Exercise two independent transactions against one available balance. This script
+// is restricted above to an explicitly enabled local Supabase instance.
+const concurrencyType = check(await root.from("balance_types").insert({ company_id: a, name: `Concurrent test ${suffix}` }).select("id").single()).id;
+check(await confirmerA.client.rpc("set_confirmer_initial_balance", { p_type: concurrencyType, p_amount: "100.00" }));
+const competingAllocation = () => confirmerA.client.rpc("record_assigned_allocation_v2", {
+  p_request: randomUUID(), p_assignment: assignment, p_date: "2026-12-17", p_sent_local: null,
+  p_type: concurrencyType, p_amount: "60.00", p_reference: "CONCURRENT-TEST", p_notes: "Isolated local test",
+});
+const concurrentResults = await Promise.all([competingAllocation(), competingAllocation()]);
+assert.equal(concurrentResults.filter(result => !result.error).length, 1, "only one competing allocation succeeds");
+assert.equal(check(await confirmerA.client.rpc("confirmer_available")).find(item => item.balance_type_id === concurrencyType).available, "40.00");
 
 check(
   await platform.client.rpc("set_subscription", {

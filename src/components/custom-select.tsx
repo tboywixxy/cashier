@@ -61,7 +61,7 @@ export function CustomSelect({
       <label id={`${id}-label`} htmlFor={`${id}-trigger`}>
         {label}
       </label>
-      <input type="hidden" name={name} value={value} />
+      <input type="hidden" name={name} value={value} data-confirm-label={options[selectedIndex]?.label ?? ""} />
       <button
         ref={triggerRef}
         id={`${id}-trigger`}

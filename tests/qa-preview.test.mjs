@@ -1,0 +1,98 @@
+﻿import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+
+test('QA preview is read-only and reports every missing exact match', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; create role authenticated; create role anon; create role service_role bypassrls; grant usage on schema auth to authenticated,service_role; create schema storage; create table storage.buckets(id text primary key,name text not null,public boolean,file_size_limit integer,allowed_mime_types text[]);`);
+    const dir = new URL('../supabase/migrations/', import.meta.url);
+    const names = (await readdir(dir)).filter(name => name.endsWith('.sql')).sort();
+    await db.exec((await readFile(new URL(names[0], dir), 'utf8')).replace('create extension if not exists pgcrypto;', ''));
+    for (const name of names.slice(1)) await db.exec(await readFile(new URL(name, dir), 'utf8'));
+    const sql = await readFile(new URL('../supabase/preview_confirmed_qa.sql', import.meta.url), 'utf8');
+    const before = (await db.query('select count(*)::int as count from public.audit_events')).rows[0].count;
+    const result = await db.query(sql);
+    const transfers = result.rows.filter(row => row.category === 'expected_transfer_match');
+    const shifts = result.rows.filter(row => row.category === 'expected_shift_match');
+    assert.equal(transfers.length, 6);
+    assert.ok(transfers.every(row => row.record.match_count === 0 && row.record.matches.length === 0));
+    assert.equal(shifts.length, 2);
+    assert.ok(shifts.every(row => row.record.match === null));
+    assert.equal((await db.query('select count(*)::int as count from public.audit_events')).rows[0].count, before);
+    const impactSql = await readFile(new URL('../supabase/preview_qa_ledger_impact.sql', import.meta.url), 'utf8');
+    assert.equal((await db.query(impactSql)).rows.length, 0);
+    const admin='20000000-0000-4000-8000-000000000001', confirmer='20000000-0000-4000-8000-000000000002', cashier='20000000-0000-4000-8000-000000000003';
+    const company='20000000-0000-4000-8000-000000000004', type='20000000-0000-4000-8000-000000000005', funding='20000000-0000-4000-8000-000000000006';
+    const shift='33a285fe-864f-4445-afc0-ddfb4b8ba3cb';
+    await db.exec(`insert into auth.users(id) values ('${admin}'),('${confirmer}'),('${cashier}');
+      insert into public.companies(id,name,contact_email,subscription_status,subscription_starts_on,subscription_ends_on) values ('${company}','QA preview company','qa@example.test','active','2020-01-01','2099-01-01');
+      insert into public.profiles(id,company_id,full_name,email,role) values ('${admin}','${company}','Admin','a@example.test','company_admin'),('${confirmer}','${company}','Confirmer','b@example.test','confirmer'),('${cashier}','${company}','Cashier','c@example.test','cashier');
+      insert into public.balance_types(id,company_id,name) values ('${type}','${company}','Naira');`);
+    const as=async(actor,statement,args=[]) => { await db.exec(`set role authenticated; set request.jwt.claim.sub='${actor}'`); try { return await db.query(statement,args); } finally { await db.exec('reset role; reset request.jwt.claim.sub'); } };
+    await as(confirmer,`select public.set_confirmer_initial_balance('${type}',0)`);
+    await as(admin,`insert into public.fundings(id,company_id,confirmer_id,balance_type_id,business_date,amount,reference,created_by) values ('${funding}','${company}','${confirmer}','${type}','2026-12-22',10,'QA-TEST-20261222-DEEP-01','${admin}')`);
+    await as(confirmer,`select public.transfer_answer('funding','${funding}',10,'confirmed','')`);
+    const device=(await as(admin,"select public.add_device('point 1') as id")).rows[0].id;
+    const assignment=(await as(admin,`select public.set_device_shift_assignment('${device}','${cashier}','morning') as id`)).rows[0].id;
+    await db.exec(`set request.jwt.claim.sub='${admin}'; insert into public.device_shifts(id,company_id,device_id,cashier_id,business_date,period,assigned_by) values ('${shift}','${company}','${device}','${cashier}','2026-12-22','morning','${admin}'); reset request.jwt.claim.sub;`);
+    const alloc=(request,amount,ref) => as(confirmer,'select public.record_assigned_allocation_v2($1,$2,$3,null,$4,$5,$6,$7) as id',[request,assignment,'2026-12-22',type,amount,ref,'']);
+    const qa=(await alloc('20000000-0000-4000-8000-000000000007','7','QA-TEST-20261222-DEEP-01-A')).rows[0].id;
+    await alloc('20000000-0000-4000-8000-000000000008','2','LEGITIMATE-EXAMPLE');
+    await as(admin,`select public.set_reconciliation_exclusion('funding','${funding}',true,'Synthetic test')`);
+    await as(admin,`select public.set_reconciliation_exclusion('allocation','${qa}',true,'Synthetic test')`);
+    await as(confirmer,`insert into public.balance_snapshots(company_id,confirmer_id,business_date,period,kind,balance_type_id,amount,created_by) values ('${company}','${confirmer}','2026-12-22','morning','opening','${type}',5,'${confirmer}')`);
+    const laterShift='20000000-0000-4000-8000-000000000010', laterAgain='20000000-0000-4000-8000-000000000011';
+    await db.exec(`set request.jwt.claim.sub='${admin}';
+      insert into public.device_shifts(id,company_id,device_id,cashier_id,business_date,period,assigned_by,previous_shift_id) values ('${laterShift}','${company}','${device}','${cashier}','2026-12-23','morning','${admin}','${shift}'),('${laterAgain}','${company}','${device}','${cashier}','2026-12-24','morning','${admin}','${laterShift}');
+      insert into public.device_shift_balances(company_id,shift_id,balance_type_id,previous_closing,opening_amount) values ('${company}','${laterAgain}','${type}',1,1);
+      reset request.jwt.claim.sub;`);
+    const auditCount=(await db.query('select count(*)::int as count from public.audit_events')).rows[0].count;
+    const preview=(await db.query(sql)).rows;
+    const match=preview.find(row => row.category==='expected_transfer_match' && row.record.expected.reference==='QA-TEST-20261222-DEEP-01');
+    assert.equal(match.record.match_count,1);
+    const unrelated=preview.find(row => row.category==='shift_allocation_review_not_automatically_qa' && row.record.reference==='LEGITIMATE-EXAMPLE');
+    assert.equal(unrelated.record.exact_confirmed_reference_match,false);
+    assert.equal(preview.filter(row => row.category==='snapshot_candidate_not_confirmed_qa').length,1);
+    assert.ok(preview.some(row => row.category==='subsequent_handover_dependency_not_automatically_qa' && row.record.id===laterAgain && row.record.handover_depth===2));
+    assert.ok(preview.some(row => row.category==='subsequent_handover_balance_review_not_automatically_qa' && row.record.shift_id===laterAgain));
+    const impact=(await db.query(impactSql)).rows.find(row => row.business_date.toISOString().startsWith('2026-12-22'));
+    assert.equal(Number(impact.operational_before),1);
+    assert.equal(Number(impact.operational_if_exact_targets_removed),-2);
+    assert.equal(Number(impact.reconciliation_before),-2);
+    assert.equal(Number(impact.reconciliation_if_exact_targets_removed),-2);
+    assert.equal(impact.hypothetical_negative,true);
+    assert.equal((await db.query('select count(*)::int as count from public.audit_events')).rows[0].count,auditCount);
+
+    // The draft ledger is tested only inside this disposable database. The
+    // negative scenario below must be blocked by the eventual activation flow.
+    await db.exec(await readFile(new URL('../supabase/drafts/qa_classification.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/drafts/qa_ledger.sql', import.meta.url), 'utf8'));
+    await db.exec('grant execute on function public.draft_classify_qa_record(text,uuid,text) to authenticated');
+    await as(admin, `select public.draft_classify_qa_record('funding','${funding}','Synthetic test')`);
+    await as(admin, `select public.draft_classify_qa_record('allocation','${qa}','Synthetic test')`);
+    const available=(await as(confirmer,'select * from public.confirmer_available()')).rows[0];
+    assert.equal(Number(available.available),-2);
+    const dated=(await as(confirmer,"select * from public.confirmer_allocation_limits('2026-12-22')")).rows[0];
+    assert.equal(Number(dated.on_date),-2);
+    const adminBalance=(await as(admin,"select * from public.admin_confirmer_balances('2026-12-22')")).rows[0];
+    assert.equal(Number(adminBalance.available),-2);
+    const reconciliation=(await as(admin,"select * from public.reconciliation_confirmer_balances('2026-12-22')")).rows[0];
+    assert.equal(Number(reconciliation.available),-2);
+    assert.equal((await db.query('select count(*)::int as count from public.fundings where id=$1',[funding])).rows[0].count,1);
+    await db.exec(await readFile(new URL('../supabase/drafts/qa_handover.sql', import.meta.url), 'utf8'));
+    await as(admin, `select public.draft_classify_qa_record('shift','${shift}','Synthetic test shift')`);
+    const amounts=reason => JSON.stringify([{balance_type_id:type,amount:'75.00',reason}]);
+    await assert.rejects(as(cashier,'select public.open_device_shift($1,$2::jsonb)',[laterShift,amounts('')]));
+    await assert.rejects(as(admin,'select public.open_device_shift($1,$2::jsonb)',[laterShift,amounts('Verified by counting')]));
+    await as(cashier,'select public.open_device_shift($1,$2::jsonb)',[laterShift,amounts('Verified by counting')]);
+    const opening=(await db.query('select opening_amount,previous_closing,opening_reason from public.device_shift_balances where shift_id=$1',[laterShift])).rows[0];
+    assert.equal(Number(opening.opening_amount),75);
+    assert.equal(opening.previous_closing,null);
+    assert.equal(opening.opening_reason,'Verified by counting');
+    assert.equal((await db.query("select count(*)::int as n from public.audit_events where action='device.opening_verified' and subject_id=$1",[laterShift])).rows[0].n,1);
+    assert.equal((await db.query('select count(*)::int as n from public.qa_verified_shift_openings where shift_id=$1',[laterShift])).rows[0].n,1);
+
+  } finally { await db.close(); }
+});

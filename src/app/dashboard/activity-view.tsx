@@ -73,13 +73,13 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
     case "report.line.recorded":
       return { title: `${editor} recorded a ${type} balance`, subtitle: amount, meta: [date, period].filter(Boolean).join(" · "), tone: "neutral" as const };
     case "funding.created":
-      return { title: `${editor} recorded money sent${recipient ? ` to ${recipient}` : " to a confirmer"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
+      return { title: `${editor} recorded a transfer${recipient ? ` to ${recipient}` : " to a confirmer"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "receipt.created":
       return { title: `${editor} recorded funds received`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "allocation.created":
-      return { title: `${editor} recorded money sent${recipient ? ` to ${recipient}` : " to a cashier"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
+      return { title: `${editor} recorded a transfer${recipient ? ` to ${recipient}` : " to a cashier"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "allocation.acknowledged":
-      return { title: `${editor} responded to money sent to a cashier`, subtitle: `${value(details, "status").replaceAll("_", " ")}${value(details, "note") ? ` · ${value(details, "note")}` : ""}`, meta: date, tone: "neutral" as const };
+      return { title: `${editor} responded to a transfer to a cashier`, subtitle: `${value(details, "status").replaceAll("_", " ")}${value(details, "note") ? ` · ${value(details, "note")}` : ""}`, meta: date, tone: "neutral" as const };
     case "staff.invited":
       return { title: `${editor} invited ${recipient || "a team member"}`, subtitle: value(details, "role").replaceAll("_", " "), meta: "", tone: "neutral" as const };
     case "staff.deletion_requested":

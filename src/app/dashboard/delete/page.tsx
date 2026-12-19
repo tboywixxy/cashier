@@ -33,7 +33,7 @@ export default async function DeleteAccountPage({ searchParams }: {
     {preview && <>
       <h2>{preview.label}</h2>
       {preview.completed ? <p>This deletion is complete.</p> : <>
-        <p className="banner warn">{company ? "This permanently deletes the company and every account listed below, including all company admins. " : "This permanently deletes this person’s sign-in account. "}Access is blocked as soon as deletion starts. This cannot be undone.</p>
+        <p className="banner warn">{company ? "This permanently deletes the company and every account listed below, including all admins. " : "This permanently deletes this person’s sign-in account. "}Access is blocked as soon as deletion starts. This cannot be undone.</p>
         <p>Financial records and activity history are retained for reconciliation. Deleted accounts cannot sign in or be reactivated.</p>
         {preview.request_id && <p role="status">Deletion has started. Continue to finish any remaining accounts.</p>}
         <h3>{preview.members.length} account{preview.members.length === 1 ? "" : "s"} included</h3>

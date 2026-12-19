@@ -395,6 +395,10 @@ test("migration installs and isolates financial records by role and company", as
     const reportLines = JSON.stringify([{ label: 'VODA', amount: '10000' }, { label: 'MTN', amount: '45000' }, { label: 'MONIEPOINT', amount: '5000000' }]);
     await as(ids.cashierA, `select public.submit_device_shift_report('${simpleShift}','${reportLines}'::jsonb,'')`);
     assert.equal((await as(ids.cashierA2, `select id from public.device_shift_reports where shift_id='${simpleShift}'`)).rows.length, 0);
+    assert.equal((await as(ids.adminB, `select id from public.device_shift_reports where shift_id='${simpleShift}'`)).rows.length, 0, 'another company cannot read a known shift report');
+    assert.equal((await as(ids.cashierA2, `select id from public.device_shift_balances where shift_id='${simpleShift}'`)).rows.length, 0, 'another cashier cannot read known shift balances');
+    assert.equal((await as(ids.adminB, `select id from public.device_shift_balances where shift_id='${simpleShift}'`)).rows.length, 0, 'another company cannot read known shift balances');
+    assert.equal((await as(ids.adminA, `select id from public.device_shift_reports where shift_id='${simpleShift}'`)).rows.length, 1, 'own admin can read the report');
     assert.equal((await as(ids.platform, `select id from public.device_shift_reports where shift_id='${simpleShift}'`)).rows.length, 0);
     assert.equal((await as(ids.cashierA, `select label,amount from public.device_shift_report_lines_app where label='MONIEPOINT'`)).rows[0].amount, '5000000.00');
     assert.equal((await as(ids.cashierA, `select id from public.device_shift_report_lines_app where label in ('VODA','MTN','MONIEPOINT')`)).rows.length, 3);

@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import type { InputHTMLAttributes } from "react";
-import { cleanAmountInput, formatAmount } from "@/lib/amount-format";
-import { cents } from "@/lib/money.mjs";
+import { formatAmount } from "@/lib/amount-format";
+import { amountLimitError, ungroupAmount } from "@/lib/amount-limit.mjs";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "name" | "value" | "defaultValue" | "onChange" | "max" | "min"> & {
   name: string;
@@ -19,6 +19,10 @@ export function AmountInput({ name, value, defaultValue = "", max, min, onValueC
   const raw = value ?? internal;
   const inputRef = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    inputRef.current?.setCustomValidity(amountLimitError(raw, min, max));
+  }, [raw, min, max]);
 
   useLayoutEffect(() => {
     if (caret.current === null || !inputRef.current) return;
@@ -37,12 +41,9 @@ export function AmountInput({ name, value, defaultValue = "", max, min, onValueC
       pattern="[0-9]{1,3}(,[0-9]{3})*(\.[0-9]{1,2})?"
       onChange={(event) => {
         const position = event.target.selectionStart ?? event.target.value.length;
-        let next = cleanAmountInput(event.target.value);
-        if (max && next) {
-          try { if (cents(next.endsWith(".") ? next.slice(0, -1) : next) > cents(max)) next = max; }
-          catch { /* Incomplete decimal input. */ }
-        }
-        const beforeCaret = cleanAmountInput(event.target.value.slice(0, position)).length;
+        const next = ungroupAmount(event.target.value);
+        event.currentTarget.setCustomValidity(amountLimitError(next, min, max));
+        const beforeCaret = event.target.value.slice(0, position).replaceAll(",", "").length;
         const shown = formatAmount(next);
         let index = 0;
         let digits = 0;
@@ -56,14 +57,7 @@ export function AmountInput({ name, value, defaultValue = "", max, min, onValueC
         if (value === undefined) setInternal(next);
         onValueChange?.(next);
       }}
-      onBlur={(event) => {
-        if (min && raw && !raw.endsWith(".")) {
-          try { event.currentTarget.setCustomValidity(cents(raw) < cents(min) ? `Enter at least ${formatAmount(min)}.` : ""); }
-          catch { event.currentTarget.setCustomValidity(""); }
-        }
-        props.onBlur?.(event);
-      }}
-      onInput={(event) => event.currentTarget.setCustomValidity("")}
+      onBlur={props.onBlur}
     />
     <input type="hidden" name={name} value={raw} disabled={props.disabled} />
   </>;

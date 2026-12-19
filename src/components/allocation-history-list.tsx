@@ -63,7 +63,7 @@ export function AllocationHistoryList({ items }: { items: AllocationHistoryItem[
     {selected && <div className="report-drawer-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(null); }}>
       <aside ref={drawerRef} className="report-drawer transfer-history-drawer" role="dialog" aria-modal="true" aria-labelledby="allocation-history-title" onKeyDown={keepFocusInside}>
         <div className="report-drawer-header">
-          <div><span className="eyebrow">{selected.direction === "incoming" ? "Incoming transfer details" : "Money sent details"}</span><h2 id="allocation-history-title">{selected.type} · {selected.amount}</h2><p>{selected.date} · {selected.direction === "incoming" ? "From" : "To"} {selected.cashier}</p></div>
+          <div><span className="eyebrow">{selected.direction === "incoming" ? "Incoming transfer details" : "Transfer details"}</span><h2 id="allocation-history-title">{selected.type} · {selected.amount}</h2><p>{selected.date} · {selected.direction === "incoming" ? "From" : "To"} {selected.cashier}</p></div>
           <button ref={closeRef} type="button" className="report-drawer-close" aria-label="Close transfer details" onClick={() => setSelectedId(null)}><X size={20} /></button>
         </div>
         <div className="report-drawer-body transfer-history-body">

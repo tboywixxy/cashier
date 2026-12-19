@@ -17,11 +17,12 @@ function OpeningLine({ type, previous }: { type: BalanceType; previous?: string 
   const hasPrevious = previous != null;
   return <div className="shift-opening-line">
     <input type="hidden" name="type_id" value={type.id} />
-    <input type="hidden" name="line_reason" value="" />
-    {hasPrevious && <p className="tiny">Previous closing: <strong>{formatAmount(previous)}</strong></p>}
+    <label htmlFor={`${amountId}-reason`}>Opening difference explanation (optional)</label>
+    <input id={`${amountId}-reason`} name="line_reason" maxLength={500} placeholder="Explain any difference from the previous shift closing balance" />
+    {hasPrevious && <p className="tiny">Previous shift closing balance: <strong>{formatAmount(previous)}</strong></p>}
     {hasPrevious ? <label className="shift-opening-match" htmlFor={sameId}>
       <input id={sameId} type="checkbox" role="switch" checked={sameAsPrevious} onChange={(event) => setSameAsPrevious(event.target.checked)} />
-      <span>Use previous closing</span>
+      <span>Use previous shift closing balance</span>
     </label> : null}
     <div className="field">
       <label htmlFor={amountId}>{type.name} opening balance on device</label>
