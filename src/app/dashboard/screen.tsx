@@ -2,10 +2,11 @@ import { signOut } from "@/app/auth-actions";
 import { Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeftRight,
   History,
+  Monitor,
   LayoutDashboard,
   LogOut,
   Settings2,
@@ -35,10 +36,11 @@ import { DashboardLoading } from "@/components/dashboard-loading";
 import { businessToday } from "@/lib/format";
 import { cookies } from "next/headers";
 import { RoleDatePicker } from "@/components/role-date-picker";
+import { ShiftsView } from "./shifts-view";
 import { DetectCompanyTimezone } from "@/components/detect-company-timezone";
 
 export type AdminSection =
-  "overview" | "cashiers" | "operations" | "team" | "settings" | "activity" | "profile" | "history";
+  "overview" | "cashiers" | "shifts" | "operations" | "team" | "settings" | "activity" | "profile" | "history";
 
 async function DashboardPanels({
   supabase,
@@ -58,6 +60,7 @@ async function DashboardPanels({
   assignment,
   step,
   direction,
+  device,
   transferSaved,
 }: Awaited<ReturnType<typeof requireActor>> & {
   section: AdminSection;
@@ -75,6 +78,7 @@ async function DashboardPanels({
   assignment?: string;
   step?: string;
   direction?: string;
+  device?: string;
   transferSaved?: boolean;
 }) {
   let content: React.ReactNode = null;
@@ -92,8 +96,10 @@ async function DashboardPanels({
       platformBody = platformTab === "history"
         ? await PlatformEvents({ supabase })
         : await PlatformView({ supabase, tab: platformTab });
+    } else if (section === "shifts" && actor.role === "company_admin" && company) {
+      content = await ShiftsView({ supabase, actor, company, date, shift, device, tab, record });
     } else if (actor.role === "company_admin") {
-      content = await AdminView({ supabase, actor, company, section, date: date ?? testDate, cashierId, search, page, tab, shift: shift ?? testShift, direction });
+      content = await AdminView({ supabase, actor, company, section, date: date ?? testDate, cashierId, search, page, tab, direction });
     } else if (actor.role === "confirmer") {
       content = await ConfirmerView({ supabase, actor, date: date ?? testDate, tab, testDate, testShift });
     } else {
@@ -137,6 +143,7 @@ export default async function DashboardScreen({
     assignment?: string;
     step?: string;
     direction?: string;
+    device?: string;
   }>;
 }) {
   const { supabase, actor } = await requireActor();
@@ -151,6 +158,12 @@ export default async function DashboardScreen({
     }
   }
   const params = await searchParams;
+  if (section === "operations" && params.tab === "shifts") {
+    const query = new URLSearchParams();
+    if (params.date) query.set("date", params.date);
+    if (params.shift) query.set("shift", params.shift);
+    redirect(`/dashboard/shifts${query.size ? `?${query}` : ""}`);
+  }
   const cookieDate = (actor.role === "confirmer" || actor.role === "cashier")
     ? (await cookies()).get(`cashier_view_date_${actor.role}`)?.value : undefined;
   const roleDate = (actor.role === "confirmer" || actor.role === "cashier") && company
@@ -167,7 +180,8 @@ export default async function DashboardScreen({
         ? {
             overview: "Company overview",
             cashiers: "Cashiers",
-            operations: "Shifts and transfers",
+            operations: "Transfers",
+            shifts: "Shifts",
             team: "Team and access",
             settings: "Settings and exports",
             activity: "Activity history",
@@ -217,11 +231,12 @@ export default async function DashboardScreen({
               >
                 <UsersRound size={19} /><span className="sidebar-link-label">Cashiers</span>
               </Link>
+              <Link className={`sidebar-link${section === "shifts" ? " active" : ""}`} href="/dashboard/shifts"><Monitor size={19} /><span className="sidebar-link-label">Shifts</span></Link>
               <Link
                 className={`sidebar-link${section === "operations" ? " active" : ""}`}
                 href="/dashboard/operations"
               >
-                <ArrowLeftRight size={19} /><span className="sidebar-link-label">Shifts and transfers</span>
+                <ArrowLeftRight size={19} /><span className="sidebar-link-label">Transfers</span>
               </Link>
               <Link
                 className={`sidebar-link${section === "team" ? " active" : ""}`}
@@ -269,6 +284,7 @@ export default async function DashboardScreen({
             assignment={params.assignment}
             step={params.step}
             direction={params.direction}
+            device={params.device}
             supabase={supabase}
             actor={actor}
             section={section}

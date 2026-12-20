@@ -1,3 +1,4 @@
+import { RecordDrawer, RecordRow } from "@/components/record-drawer";
 import Link from "next/link";
 import { closeDeviceShift } from "@/app/actions";
 import { DeviceShiftOpening } from "@/components/device-shift-opening";
@@ -24,15 +25,16 @@ export async function CashierHistoryView({ supabase, actor, date, record }: { su
     query,
     supabase.from("devices").select("id,name").eq("company_id", actor.company_id),
     supabase.from("balance_types").select("id,name,active").eq("company_id", actor.company_id).order("name"),
-    selectedDate ? supabase.from("daily_reports").select("id,business_date,period,submitted_at").eq("cashier_id", actor.id).eq("business_date", selectedDate).order("submitted_at", { ascending: false }) : supabase.from("daily_reports").select("id,business_date,period,submitted_at").eq("cashier_id", actor.id).order("submitted_at", { ascending: false }).limit(100),
+    selectedDate ? supabase.from("daily_reports").select("id,business_date,period,submitted_at,notes").eq("cashier_id", actor.id).eq("business_date", selectedDate).order("submitted_at", { ascending: false }) : supabase.from("daily_reports").select("id,business_date,period,submitted_at,notes").eq("cashier_id", actor.id).order("submitted_at", { ascending: false }).limit(100),
   ]);
   for (const result of [shiftResult, deviceResult, typeResult, dailyResult]) if (result.error) throw result.error;
   const shifts = (shiftResult.data ?? []) as Shift[];
   const devices = (deviceResult.data ?? []) as { id: string; name: string }[];
   const types = (typeResult.data ?? []) as { id: string; name: string; active: boolean }[];
-  const dailyReports = (dailyResult.data ?? []) as { id: string; business_date: string; period: string; submitted_at: string }[];
+  const dailyReports = (dailyResult.data ?? []) as { id: string; business_date: string; period: string; notes: string | null; submitted_at: string }[];
+  const dailyReport = dailyReports.find(item => item.id === record);
   let selected = /^[0-9a-f-]{36}$/i.test(record ?? "") ? shifts.find((shift) => shift.id === record) : undefined;
-  if (!selected && /^[0-9a-f-]{36}$/i.test(record ?? "")) {
+  if (!selected && !dailyReport && /^[0-9a-f-]{36}$/i.test(record ?? "")) {
     const selectedResult = await supabase.from("device_shifts").select("id,device_id,business_date,period,status").eq("id", record!).eq("cashier_id", actor.id).maybeSingle();
     if (selectedResult.error) throw selectedResult.error;
     selected = selectedResult.data as Shift | undefined;
@@ -70,7 +72,7 @@ export async function CashierHistoryView({ supabase, actor, date, record }: { su
     const reportBalances: BalanceLine[] = balances.map((balance) => ({ id: balance.balance_type_id, name: types.find((type) => type.id === balance.balance_type_id)?.name ?? "Balance", opening: balance.opening_amount, transferred: formatSignedCents(allocations.filter((item) => item.balance_type_id === balance.balance_type_id && allocationStatus(item) === "Confirmed").reduce((total, item) => total + cents(corrections.find((correction) => correction.target_id === item.id)?.corrected_amount ?? item.amount), BigInt(0))).replaceAll(",", "") }));
     const returnTo = detailUrl(selected);
     detail = <Card title={`${devices.find((device) => device.id === selected.device_id)?.name ?? "Device"} · ${displayDate(selected.business_date)} · ${selected.period === "morning" ? "Morning" : "Night"}`} action={<Badge tone="neutral">{labels[selected.status] ?? selected.status}</Badge>}>
-      <p><Link href={backUrl}>← Back to history</Link></p>
+
       <div className="cashier-detail-grid">
         <section><h3>Shift balance handover</h3>{types.filter((type) => balances.some((entry) => entry.balance_type_id === type.id) || prior.some((entry) => entry.balance_type_id === type.id)).map((type) => { const before = prior.find((entry) => entry.balance_type_id === type.id)?.previous_closing ?? null; const opening = balances.find((entry) => entry.balance_type_id === type.id)?.opening_amount ?? null; const mismatch = before !== null && opening !== null && cents(before) !== cents(opening); return <div className={`cashier-detail-row${mismatch ? " mismatch" : ""}`} key={type.id}><strong>{type.name}</strong><span>Previous shift closing balance: {before === null ? "Not recorded" : formatAmount(before)}<br />Current shift opening balance: {opening === null ? "Not entered" : formatAmount(opening)}{mismatch && <small>Difference</small>}</span></div>; })}</section>
         <section><h3>Transfers</h3>{allocations.length ? allocations.map((item) => { const legacy = acknowledgements.find((ack) => ack.allocation_id === item.id); const status = legacy ? legacy.status === "received" ? "Confirmed" : "Problem reported" : transferState(events.events, events.reviews, "allocation", item.id).status; return <div className="cashier-detail-row" key={item.id}><span>{types.find((type) => type.id === item.balance_type_id)?.name ?? "Balance"} · {status}</span><strong>{formatAmount(corrections.find((correction) => correction.target_id === item.id)?.corrected_amount ?? item.amount)}</strong></div>; }) : <p className="tiny">No transfers recorded.</p>}</section>
@@ -83,12 +85,28 @@ export async function CashierHistoryView({ supabase, actor, date, record }: { su
     </Card>;
   }
 
+  if (dailyReport) {
+    const { data, error } = await supabase.from("report_lines_app").select("id,balance_type_id,amount").eq("report_id", dailyReport.id);
+    if (error) throw error;
+    const lines = (data ?? []) as { id: string; balance_type_id: string; amount: string }[];
+    const changes = lines.length ? await supabase.from("corrections_app").select("target_id,corrected_amount").eq("target_kind", "report_line").in("target_id", lines.map(line => line.id)).order("created_at", {ascending:false}).order("id", {ascending:false}) : {data: [],error:null};
+    if (changes.error) throw changes.error;
+    detail = <Card title={displayDate(dailyReport.business_date) + " · " + dailyReport.period}>
+      {lines.map(line => <div className="cashier-detail-row" key={line.id}>
+        <span>{types.find(type => type.id === line.balance_type_id)?.name ?? "Balance"}</span>
+        <strong>{formatAmount(changes.data?.find(change => change.target_id === line.id)?.corrected_amount ?? line.amount)}</strong>
+      </div>)}
+      {dailyReport.notes && <p className="report-drawer-notes">{dailyReport.notes}</p>}
+      <Link className="open-link" href={"/dashboard?tab=reports&date=" + dailyReport.business_date}>Open reports and corrections</Link>
+    </Card>;
+  }
+
   return <div className="cashier-history">
     <div className="cashier-history-head"><div><h1>Shift history</h1><p>Find an earlier shift and open it for full details.</p></div><Link href="/dashboard">My shift →</Link></div>
-    {detail}
+    {detail && <RecordDrawer title={dailyReport ? "Daily report" : "Shift details"} backHref={backUrl}>{detail}</RecordDrawer>}
     <section className="card"><h2>Device shifts</h2>
-      {shifts.length ? <div className="cashier-history-table"><div className="cashier-history-header"><span>Date</span><span>Device</span><span>Shift</span><span>Status</span><span></span></div>{shifts.map((shift) => <div className="cashier-history-row" key={shift.id}><span>{displayDate(shift.business_date)}</span><strong>{devices.find((device) => device.id === shift.device_id)?.name ?? "Device"}</strong><span>{shift.period === "morning" ? "Morning" : "Night"}</span><span>{labels[shift.status] ?? shift.status}</span><Link href={detailUrl(shift)}>View details</Link></div>)}</div> : <Empty text={selectedDate ? "No device shifts recorded on this date." : "No device shifts recorded yet."} />}
+      {shifts.length ? <div className="cashier-history-table"><div className="cashier-history-header"><span>Date</span><span>Device</span><span>Shift</span><span>Status</span><span></span></div>{shifts.map((shift) => <RecordRow as="div" className="cashier-history-row" key={shift.id}><span>{displayDate(shift.business_date)}</span><strong>{devices.find((device) => device.id === shift.device_id)?.name ?? "Device"}</strong><span>{shift.period === "morning" ? "Morning" : "Night"}</span><span>{labels[shift.status] ?? shift.status}</span><Link className="record-trigger" aria-haspopup="dialog" scroll={false} href={detailUrl(shift)}>View details</Link></RecordRow>)}</div> : <Empty text={selectedDate ? "No device shifts recorded on this date." : "No device shifts recorded yet."} />}
     </section>
-    {dailyReports.length > 0 && <section className="card"><h2>Earlier daily reports</h2><p className="tiny">These reports were submitted outside the device shift flow.</p><div className="cashier-history-table">{dailyReports.map((report) => <div className="cashier-history-row" key={report.id}><span>{displayDate(report.business_date)}</span><strong>{report.period === "daily" ? "Daily" : report.period === "morning" ? "Morning" : "Night"}</strong><span>Report</span><span>Submitted</span><Link href={`/dashboard?tab=reports&date=${report.business_date}`}>View report</Link></div>)}</div></section>}
+    {dailyReports.length > 0 && <section className="card"><h2>Earlier daily reports</h2><p className="tiny">These reports were submitted outside the device shift flow.</p><div className="cashier-history-table">{dailyReports.map((report) => <RecordRow as="div" className="cashier-history-row" key={report.id}><span>{displayDate(report.business_date)}</span><strong>{report.period === "daily" ? "Daily" : report.period === "morning" ? "Morning" : "Night"}</strong><span>Report</span><span>Submitted</span><Link className="record-trigger" aria-haspopup="dialog" scroll={false} href={backUrl + (selectedDate ? "&" : "?") + "record=" + report.id}>View report</Link></RecordRow>)}</div></section>}
   </div>;
 }

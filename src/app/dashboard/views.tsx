@@ -1,3 +1,4 @@
+import { RecordRow, RecordButton, RecordDrawer } from "@/components/record-drawer";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -42,7 +43,6 @@ import { ConfirmForm } from "@/components/confirm-form";
 import { AllocationAmountFields } from "@/components/allocation-amount-fields";
 import { AllocationRequestId } from "@/components/allocation-request-id";
 import { CashierCurrentShift } from "./cashier-current-shift";
-import { ShiftsView } from "./shifts-view";
 import { TransferResponse } from "@/components/transfer-response";
 import { transferEvents, transferState } from "@/lib/transfer-state";
 import { DailyReportForm } from "@/components/daily-report-form";
@@ -502,7 +502,6 @@ export async function AdminView({
   search,
   page,
   tab,
-  shift,
   direction,
 }: {
   supabase: Client;
@@ -514,7 +513,6 @@ export async function AdminView({
   search?: string;
   page?: string;
   tab?: string;
-  shift?: string;
   direction?: string;
 }) {
   if (!company) return <Empty text="Company is unavailable." />;
@@ -522,7 +520,7 @@ export async function AdminView({
     ? date!
     : businessToday(company.timezone);
   const selectedTab = section === "operations"
-    ? (["shifts", "send", "transfers", "balances", "corrections", "fundings", "allocations"].includes(tab ?? "") ? tab! : tab === "receipts" ? "corrections" : ["cashier-transfers", "ledger"].includes(tab ?? "") ? "transfers" : ["reconciliation", "movement"].includes(tab ?? "") ? "balances" : "shifts")
+    ? (["shifts", "send", "transfers", "balances", "corrections", "fundings", "allocations"].includes(tab ?? "") ? tab! : tab === "receipts" ? "corrections" : ["cashier-transfers", "ledger"].includes(tab ?? "") ? "transfers" : ["reconciliation", "movement"].includes(tab ?? "") ? "balances" : "transfers")
     : section === "team"
       ? (tab === "invite" ? "invite" : "members")
       : section === "settings"
@@ -530,6 +528,8 @@ export async function AdminView({
         : section === "cashiers"
           ? (["allocations", "history"].includes(tab ?? "") ? tab! : "reports")
           : "";
+  const searchSuffix = search ? "&q=" + encodeURIComponent(search) : "";
+  const cashierListHref = `/dashboard/cashiers?date=${selected}${searchSuffix}`;
   const selectedDirection = transferDirection(tab, direction);
   const transferReturnTo = `/dashboard/operations?${new URLSearchParams({ date: selected, tab: "transfers", direction: selectedDirection, ...(search ? { q: search } : {}) }).toString()}`;
   // Begin independent dashboard reads together; dependent reads follow when IDs are known.
@@ -755,11 +755,11 @@ export async function AdminView({
     <div className="grid">
       {section === "overview" && (
         <>
-          <Card title="Needs action" className="span12 overview-action-card" action={<Link className="btn small" href={`/dashboard/operations?date=${selected}&tab=shifts`}>Review shifts <ArrowRight size={16} /></Link>}>
+          <Card title="Needs action" className="span12 overview-action-card" action={<Link className="btn small" href={`/dashboard/shifts?date=${selected}`}>Review shifts <ArrowRight size={16} /></Link>}>
             <div className="overview-action-layout">
               <div className="overview-action-main">
                 <div className="overview-action-status" aria-label="Items needing attention">
-                  <Link href={`/dashboard/operations?date=${selected}&tab=shifts`}><strong>{awaitingShiftReview}</strong><span>Shift{awaitingShiftReview === 1 ? "" : "s"} awaiting review</span><ArrowRight size={16} aria-hidden="true" /></Link>
+                  <Link href={`/dashboard/shifts?date=${selected}`}><strong>{awaitingShiftReview}</strong><span>Shift{awaitingShiftReview === 1 ? "" : "s"} awaiting review</span><ArrowRight size={16} aria-hidden="true" /></Link>
                   <Link href={`/dashboard/operations?date=${selected}&tab=transfers&direction=allocation`}><strong>{pendingAcknowledgements}</strong><span>Transfer{pendingAcknowledgements === 1 ? "" : "s"} awaiting confirmation</span><ArrowRight size={16} aria-hidden="true" /></Link>
                   <Link href={`/dashboard/operations?date=${openProblems[0]?.business_date ?? selected}&tab=transfers`}><strong>{openProblems.length}</strong><span>Transfer problem{openProblems.length === 1 ? "" : "s"}</span><ArrowRight size={16} aria-hidden="true" /></Link>
                 </div>
@@ -816,22 +816,22 @@ export async function AdminView({
             </div>
           </section>
           <Card title="Available for confirmers to send" description={`Each confirmer's balance at the end of ${displayDate(selected)}. Includes recorded transfers and reserved allocations.`} action={<Link className="btn secondary small" href={`/dashboard/operations?date=${selected}&tab=balances`}>View balance calculations</Link>}>
-            {ledgerResult.error ? <Empty text="The available balances are unavailable until the database update is installed." /> : ledger.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Confirmer</th><th>Balance type</th><th className="amount-column">Available to send</th></tr></thead><tbody>{ledger.map((entry) => <tr key={`${entry.confirmer_id}-${entry.balance_type_id}`}><td>{nameOf(staff, entry.confirmer_id)}</td><td>{typeOf(types, entry.balance_type_id)}</td><td className="amount-column"><strong className={entry.available?.startsWith("-") ? "negative-amount" : undefined}>{entry.available === null ? "Initial balance needed" : entry.available.startsWith("-") ? `-${money(entry.available.slice(1))}` : money(entry.available)}</strong></td></tr>)}</tbody></table></div> : <Empty text="No confirmer balances to show." />}
+            {ledgerResult.error ? <Empty text="The available balances are unavailable until the database update is installed." /> : ledger.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Confirmer</th><th>Balance type</th><th className="amount-column">Available to send</th></tr></thead><tbody>{ledger.map((entry) => <RecordRow key={entry.confirmer_id + entry.balance_type_id}><td>
+              <RecordButton label={nameOf(staff, entry.confirmer_id)} title={typeOf(types, entry.balance_type_id) + " balance"}>
+                <p>{nameOf(staff, entry.confirmer_id)} · {displayDate(selected)}</p>
+                <div className="report-drawer-lines">
+                  {[["Opening balance", entry.opening], ["Received", entry.received], ["Sent to cashiers", entry.allocated], ["Available to send", entry.available]].map(([label, amount]) =>
+                    <div className="report-drawer-line" key={label}><span>{label}</span><strong>{amount === null ? "Unavailable" : amount.startsWith("-") ? "-" + money(amount.slice(1)) : money(amount)}</strong></div>)}
+                </div>
+              </RecordButton>
+            </td><td>{typeOf(types, entry.balance_type_id)}</td><td className="amount-column"><strong className={entry.available?.startsWith("-") ? "negative-amount" : undefined}>{entry.available === null ? "Initial balance needed" : entry.available.startsWith("-") ? `-${money(entry.available.slice(1))}` : money(entry.available)}</strong></td></RecordRow>)}</tbody></table></div> : <Empty text="No confirmer balances to show." />}
             <p className="tiny">Detailed calculations and reconciliation exclusions are under Balances.</p>
           </Card>
         </>
       )}
       {section === "cashiers" && (
         <>
-          <DashboardTabs label="Cashier record sections" active={selectedCashier ? selectedTab : "list"} items={[
-            { key: "list", label: "Cashiers", href: `/dashboard/cashiers?date=${selected}` },
-            ...(selectedCashier ? [
-              { key: "reports", label: "Daily reports", href: `/dashboard/cashiers?date=${selected}&cashier=${selectedCashier.id}&tab=reports` },
-              { key: "allocations", label: "Allocations", href: `/dashboard/cashiers?date=${selected}&cashier=${selectedCashier.id}&tab=allocations` },
-              { key: "history", label: "Edit history", href: `/dashboard/cashiers?date=${selected}&cashier=${selectedCashier.id}&tab=history` },
-            ] : []),
-          ]} />
-          {!selectedCashier && <Card
+          <Card
             title="Cashiers"
             description={`Select a cashier to view their records · ${company.timezone}`}
             className="span12"
@@ -903,7 +903,7 @@ export async function AdminView({
                       (a) => a.cashier_id === c.id,
                     );
                     return (
-                      <tr key={c.id}>
+                      <RecordRow key={c.id}>
                         <td>
                           <div className="person-cell">
                             <span className="avatar small-avatar">
@@ -927,13 +927,13 @@ export async function AdminView({
                         </td>
                         <td>
                           <Link
-                            className="open-link"
-                            href={`/dashboard/cashiers?date=${selected}&cashier=${encodeURIComponent(c.id)}`}
+                            className="open-link record-trigger" aria-haspopup="dialog" scroll={false}
+                            href={`/dashboard/cashiers?date=${selected}${searchSuffix}&cashier=${encodeURIComponent(c.id)}`}
                           >
                             Open <ArrowRight size={16} />
                           </Link>
                         </td>
-                      </tr>
+                      </RecordRow>
                     );
                   })}
                 </tbody>
@@ -953,13 +953,22 @@ export async function AdminView({
               {differences.length} flagged allocation
               {differences.length === 1 ? "" : "s"}
             </p>
-          </Card>}
+          </Card>
           {cashierId && !selectedCashier && (
             <div className="span12">
               <Empty text="This cashier is unavailable in your company." />
             </div>
           )}
           {selectedCashier && (
+            <RecordDrawer title="Cashier records" backHref={cashierListHref}>
+          <DashboardTabs label="Cashier record sections" active={selectedTab} items={[
+            { key: "list", label: "Cashiers", href: cashierListHref },
+            ...(selectedCashier ? [
+              { key: "reports", label: "Daily reports", href: `/dashboard/cashiers?date=${selected}${searchSuffix}&cashier=${selectedCashier.id}&tab=reports` },
+              { key: "allocations", label: "Allocations", href: `/dashboard/cashiers?date=${selected}${searchSuffix}&cashier=${selectedCashier.id}&tab=allocations` },
+              { key: "history", label: "Edit history", href: `/dashboard/cashiers?date=${selected}${searchSuffix}&cashier=${selectedCashier.id}&tab=history` },
+            ] : []),
+          ]} />
             <section id="cashier-records" className="span12 cashier-detail">
               <div className="detail-heading">
                 <div className="person-cell">
@@ -976,6 +985,7 @@ export async function AdminView({
                 </div>
                 <form className="date-filter" action="/dashboard/cashiers">
                   <input type="hidden" name="cashier" value={selectedCashier.id} />
+                  {search && <input type="hidden" name="q" value={search} />}
                   <input type="hidden" name="tab" value={selectedTab} />
                   <span className="date-action">
                     <input aria-label="Business date" name="date" type="date" defaultValue={selected} />
@@ -996,7 +1006,7 @@ export async function AdminView({
                   actor={actor}
                   cashierId={selectedCashier.id}
                   page={page}
-                  historyHref={`/dashboard/cashiers?date=${selected}&cashier=${selectedCashier.id}&tab=history`}
+                  historyHref={`/dashboard/cashiers?date=${selected}${searchSuffix}&cashier=${selectedCashier.id}&tab=history`}
                 /></div>}
                 {selectedTab === "reports" && <Card
                   title="Daily reports"
@@ -1032,7 +1042,7 @@ export async function AdminView({
                                       corrections={corrections}
                                       timezone={company.timezone}
                                       enabled={active}
-                                      returnTo={`/dashboard/cashiers?date=${selected}&cashier=${selectedCashier.id}&tab=reports`}
+                                      returnTo={`/dashboard/cashiers?date=${selected}${searchSuffix}&cashier=${selectedCashier.id}&tab=reports`}
                                     />
                                   </div>
                                 ))}
@@ -1067,7 +1077,7 @@ export async function AdminView({
                     corrections={corrections}
                     timezone={company.timezone}
                     enabled={active}
-                    returnTo={`/dashboard/cashiers?date=${selected}&cashier=${selectedCashier.id}&tab=allocations`}
+                    returnTo={`/dashboard/cashiers?date=${selected}${searchSuffix}&cashier=${selectedCashier.id}&tab=allocations`}
                     extra={(entry) => {
                       const response = transferState(adminTransferEvents.events, adminTransferEvents.reviews, "allocation", entry.id);
                       const ack = acks.find(
@@ -1090,13 +1100,13 @@ export async function AdminView({
                 </Card>}
               </div>
             </section>
+            </RecordDrawer>
           )}
         </>
       )}
       {section === "operations" && (
         <>
-          <DashboardTabs label="Shifts and transfers sections" active={selectedTab} items={[
-            { key: "shifts", label: "Device shifts", href: `/dashboard/operations?date=${selected}&tab=shifts` },
+          <DashboardTabs label="Transfers sections" active={selectedTab} items={[
             { key: "send", label: "Send to confirmer", href: `/dashboard/operations?date=${selected}&tab=send` },
             { key: "transfers", label: "All transfers", href: `/dashboard/operations?date=${selected}&tab=transfers` },
             { key: "corrections", label: "Record corrections", href: `/dashboard/operations?date=${selected}&tab=corrections` },
@@ -1121,7 +1131,6 @@ export async function AdminView({
                 <button className="btn secondary small">View</button>
               </span>
             </form></div>}
-          {selectedTab === "shifts" && <div className="span12"><ShiftsView supabase={supabase} actor={actor} company={company} date={selected} shift={shift} /></div>}
           {selectedTab === "send" && <section className="span12 mini-stats" aria-label="Funds sent to confirmers summary">
             <div><span>Funds sent</span><strong>{fundings.length}</strong><small>Transfer records for this date</small></div>
             <div><span>Receipts recorded</span><strong>{fundings.filter((f) => ledgerReceipts.some((r) => r.funding_id === f.id) || transferState(adminTransferEvents.events,adminTransferEvents.reviews,"funding",f.id).status === "Confirmed").length}</strong><small>Confirmed by your team</small></div>
@@ -1285,15 +1294,19 @@ export async function AdminView({
           {selectedTab === "balances" && <Card title="Confirmer starting and closing balances" description={`Balances entered for ${displayDate(selected)}.`} className="span12">
             {snapshots === null ? <Empty text="Confirmer balances are not ready yet. Ask the project owner to apply the database update." /> : snapshots.length ? (
               <div className="tablewrap"><table className="table"><thead><tr><th>Confirmer</th><th>Balance type</th><th>Stage</th><th>Amount</th><th>Recorded</th></tr></thead><tbody>
-                {snapshots.map((snapshot) => <tr key={snapshot.id}>
+                {snapshots.map((snapshot) => <RecordRow key={snapshot.id}>
                   <td>{nameOf(staff, snapshot.confirmer_id)}</td><td>{typeOf(types, snapshot.balance_type_id)}</td><td>{snapshot.kind === "opening" ? "Starting balance" : "Closing balance"}{snapshot.period !== "daily" && <small> ({snapshot.period})</small>}</td>
-                  <td><Correct kind="balance_snapshot" entry={snapshot} corrections={corrections} timezone={company.timezone} enabled={active} returnTo={`/dashboard/operations?date=${selected}&tab=balances`} /></td>
+                  <td><strong>{money(latest(corrections, "balance_snapshot", snapshot.id)?.corrected_amount ?? snapshot.amount)}</strong><div><RecordButton title={nameOf(staff, snapshot.confirmer_id) + " · " + typeOf(types, snapshot.balance_type_id)}><p>{displayDate(selected)} · {snapshot.kind} · {snapshot.period}</p>{snapshot.notes && <p>{snapshot.notes}</p>}<Correct kind="balance_snapshot" entry={snapshot} corrections={corrections} timezone={company.timezone} enabled={active} returnTo={`/dashboard/operations?date=${selected}&tab=balances`} /></RecordButton></div></td>
                   <td>{displayTime(snapshot.created_at, company.timezone)}{snapshot.notes && <div className="tiny">{snapshot.notes}</div>}</td>
-                </tr>)}
+                </RecordRow>)}
               </tbody></table></div>
             ) : <Empty text="No confirmer balances recorded for this date." />}
           </Card>}
-          {selectedTab === "balances" && <Card title="Initial confirmer balances" className="span12">{initialBalances.length ? initialBalances.map((item) => <div key={item.id} className="allocation-card"><strong>{nameOf(staff,item.confirmer_id)} - {typeOf(types,item.balance_type_id)}: {money(initialCorrections.find((correction) => correction.initial_id === item.id)?.corrected_amount ?? item.amount)}</strong><details><summary>Correction and history</summary>{initialCorrections.filter((correction) => correction.initial_id === item.id).map((correction) => <p className="tiny" key={correction.id}>{money(correction.corrected_amount)} - {correction.reason} - {nameOf(staff,correction.author_id)} - {displayTime(correction.created_at,company.timezone)}</p>)}<ConfirmForm action={correctInitialBalance} message="Record this initial balance correction?" className="inline"><input type="hidden" name="return_to" value={`/dashboard/operations?date=${selected}&tab=balances`} /><input type="hidden" name="initial_id" value={item.id} /><Field label="Correct amount" name="amount" required /><Field label="Reason" name="reason" required /><button className="btn secondary small">Save correction</button></ConfirmForm></details></div>) : <Empty text="No initial balances set." />}</Card>}
+          {selectedTab === "balances" && <Card title="Initial confirmer balances" className="span12">{initialBalances.length ? initialBalances.map((item) => <RecordRow as="div" key={item.id} className="allocation-card"><strong>{nameOf(staff,item.confirmer_id)} - {typeOf(types,item.balance_type_id)}: {money(initialCorrections.find((correction) => correction.initial_id === item.id)?.corrected_amount ?? item.amount)}</strong>
+            <RecordButton label="Correction and history" title={nameOf(staff,item.confirmer_id) + " - " + typeOf(types,item.balance_type_id)}>
+              <p>Original balance: {money(item.amount)}</p>
+              {initialCorrections.filter((correction) => correction.initial_id === item.id).map((correction) => <p className="tiny" key={correction.id}>{money(correction.corrected_amount)} - {correction.reason} - {nameOf(staff,correction.author_id)} - {displayTime(correction.created_at,company.timezone)}</p>)}<ConfirmForm action={correctInitialBalance} message="Record this initial balance correction?" className="inline"><input type="hidden" name="return_to" value={`/dashboard/operations?date=${selected}&tab=balances`} /><input type="hidden" name="initial_id" value={item.id} /><Field label="Correct amount" name="amount" required /><Field label="Reason" name="reason" required /><button className="btn secondary small">Save correction</button></ConfirmForm>
+            </RecordButton></RecordRow>) : <Empty text="No initial balances set." />}</Card>}
           {selectedTab === "balances" && <Card title="Operational transfers by balance type" description="All amounts recorded for this date, including excluded transfers." className="span12">
             <div className="tablewrap"><table className="table financial-totals"><thead><tr><th>Balance type</th><th>Boss sent</th><th>Confirmed received</th><th>Pending or disputed</th><th>Allocated to cashiers</th></tr></thead><tbody>{types.map((type) => {
               const sent = fundings.filter((entry) => entry.balance_type_id === type.id);
@@ -1420,11 +1433,17 @@ function EntryTable({
         </thead>
         <tbody>
           {entries.map((e) => (
-            <tr key={e.id}>
+            <RecordRow key={e.id}>
               <td>{displayDate(e.business_date)}</td>
               <td>{typeOf(types, e.balance_type_id)}</td>
               <td>
-                <Correct
+                <strong>{money(latest(corrections, kind, e.id)?.corrected_amount ?? e.amount)}</strong>
+                <div><RecordButton title={typeOf(types, e.balance_type_id) + " · " + displayDate(e.business_date)}>
+                  <p>{extra?.(e) ?? nameOf(staff, e.created_by)}</p>
+                  <p className="tiny">Recorded {displayTime(e.created_at, timezone)}</p>
+                  {e.reference && <p>Reference: {e.reference}</p>}
+                  {e.notes && <p className="report-drawer-notes">{e.notes}</p>}
+                  <Correct
                   kind={kind}
                   entry={e}
                   corrections={corrections}
@@ -1433,6 +1452,7 @@ function EntryTable({
                   returnTo={returnTo}
                   availableAmount={availableBalances?.find((balance) => balance.balance_type_id === e.balance_type_id)?.available}
                 />
+                </RecordButton></div>
               </td>
               <td>
                 {e.reference || "—"}
@@ -1444,7 +1464,7 @@ function EntryTable({
                   Recorded {displayTime(e.created_at, timezone)}
                 </div>
               </td>
-            </tr>
+            </RecordRow>
           ))}
         </tbody>
       </table>

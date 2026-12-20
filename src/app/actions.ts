@@ -75,6 +75,17 @@ function dashboardDestination(
     if (businessDate && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)) params.set("date", businessDate);
     return `${url.pathname}${params.size ? `?${params}` : ""}`;
   }
+  if (url.pathname === "/dashboard/shifts") {
+    const params = new URLSearchParams();
+    const device = url.searchParams.get("device");
+    const tab = url.searchParams.get("tab");
+    const shift = url.searchParams.get("shift");
+    if (device && /^[0-9a-f-]{36}$/i.test(device)) params.set("device", device);
+    if (tab && ["shift", "pending", "reviewed"].includes(tab)) params.set("tab", tab);
+    if (businessDate && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)) params.set("date", businessDate);
+    if (shift === "morning" || shift === "night") params.set("shift", shift);
+    return `${url.pathname}${params.size ? `?${params}` : ""}`;
+  }
   if (url.pathname === "/dashboard/operations") {
     const params = new URLSearchParams();
     const tab = url.searchParams.get("tab");

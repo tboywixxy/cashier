@@ -114,7 +114,7 @@ export async function CashierShiftsView({ supabase, actor, date, defaultDate }: 
         ? <ShiftReportForm shiftId={shift.id} lines={lines} returnTo={returnTo} />
         : <CashierShiftTabs opening={opening} money={money} closing={closing} initialTab={shift.status === "assigned" ? "opening" : shift.status === "open" ? "closing" : "money"} />}
     </Card>;
-  }) : !availableAssignments.length && <Card title="Your shifts"><Empty text={date ? `No device shift found for ${date}. Choose another date or ask your admin to check the assignment.` : "No device shifts assigned to you yet. Ask your admin to assign one in Shifts and transfers → Device shifts."} /></Card>}
+  }) : !availableAssignments.length && <Card title="Your shifts"><Empty text={date ? `No device shift found for ${date}. Choose another date or ask your admin to check the assignment.` : "No device shifts assigned to you yet. Ask your admin to assign one in Shifts."} /></Card>}
     {availableAssignments.map((assignment) => <Card key={assignment.id} title={`${devices.find((device) => device.id === assignment.device_id)?.name ?? "Device"} · ${assignment.period} shift`}>
       <p className="tiny">No {assignment.period} record exists for {selectedDate}. Start one only if you worked that shift.</p>
       <form action={prepareDeviceShift}><input type="hidden" name="assignment_id" value={assignment.id} /><input type="hidden" name="business_date" value={selectedDate} /><input type="hidden" name="return_to" value={`/dashboard?tab=shifts&date=${selectedDate}`} /><button className="btn">Start {assignment.period} shift for {selectedDate}</button></form>
