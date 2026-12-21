@@ -1835,11 +1835,18 @@ body:has(.dashboard-shell) {
     gap: 3px;
   }
   .dashboard-intro .dashboard-header-actions small { font-size: .625rem; font-weight: 500; }
-  .dashboard-intro-date, .dashboard-intro .role-date-picker {
+  .dashboard-intro-meta, .dashboard-intro .role-date-picker {
     grid-column: 1 / -1;
     margin: 4px 8px;
   }
-  .dashboard-intro-date { grid-row: 2; white-space: normal; }
+  .dashboard-intro-meta {
+    grid-row: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dashboard-intro-date { white-space: normal; }
   .dashboard-intro .role-date-picker { grid-row: 3; }
   .dashboard-intro .role-date-picker input[type="date"] { flex: 1 1 auto; width: 100%; }
   .dashboard-tabs, .cashier-step-tabs { top: var(--dashboard-intro-height, 56px); }
