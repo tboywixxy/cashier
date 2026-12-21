@@ -86,7 +86,7 @@ export function AdminReportRow({
 
   return (
     <>
-      <td className={styles.number} data-label="Opening balance">
+      <td className={styles.number} data-label={stage === "confirmer" ? "Confirmer reported opening balance" : "Cashier reported opening balance"}>
         {editing ? (
           <form ref={formRef} id={id} action={submitAction} data-managed-submit onSubmit={onSubmit}>
             <input type="hidden" name="stage" value={stage} />
@@ -96,7 +96,7 @@ export function AdminReportRow({
             {shiftId && <input type="hidden" name="shift_id" value={shiftId} />}
             <input type="hidden" name="balance_type_id" value={typeId} />
             <input type="hidden" name="return_to" value={returnTo} />
-            <label className="sr-only" htmlFor={`${id}-opening`}>Opening balance ({symbol})</label>
+            <label className="sr-only" htmlFor={`${id}-opening`}>{stage === "confirmer" ? "Confirmer reported opening balance" : "Cashier reported opening balance"} ({symbol})</label>
             <AmountInput id={`${id}-opening`} name="opening" min="0" required defaultValue={openingRaw ?? undefined} className={styles.editInput} placeholder="0" />
           </form>
         ) : openingDisplay}
@@ -112,28 +112,28 @@ export function AdminReportRow({
       <td className={`${styles.number} ${editing ? "" : receiptClass}`} data-label={stage === "confirmer" ? "Confirmer reported received" : "Cashier reported received"}>
         {editing ? (
           <>
-            <label className="sr-only" htmlFor={`${id}-received`}>Reported received ({symbol})</label>
+            <label className="sr-only" htmlFor={`${id}-received`}>{stage === "confirmer" ? "Confirmer reported received" : "Cashier reported received"} ({symbol})</label>
             <AmountInput id={`${id}-received`} name="received" form={id} min="0" required defaultValue={receivedRaw} className={styles.editInput} placeholder="0" />
           </>
         ) : receivedDisplay}
       </td>
       {stage === "confirmer" ? (
-        <td className={`${styles.number} ${balanceClass}`} data-label="Sent to cashiers">{outgoingDisplay}</td>
+        <td className={`${styles.number} ${balanceClass}`} data-label="Confirmer reported sent to cashiers">{outgoingDisplay}</td>
       ) : (
         <td className={styles.number} data-label="Cashier reported spent">
           {editing ? (
             <>
-              <label className="sr-only" htmlFor={`${id}-spent`}>Money spent ({symbol})</label>
+              <label className="sr-only" htmlFor={`${id}-spent`}>Cashier reported spent ({symbol})</label>
               <AmountInput id={`${id}-spent`} name="spent" form={id} min="0" required defaultValue={spentRaw ?? undefined} className={styles.editInput} placeholder="0" />
             </>
           ) : spentDisplay}
         </td>
       )}
       <td className={styles.number} data-label="Expected closing">{expectedDisplay}</td>
-      <td className={`${styles.number} ${editing ? "" : balanceClass}`} data-label="Closing balance">
+      <td className={`${styles.number} ${editing ? "" : balanceClass}`} data-label={stage === "confirmer" ? "Confirmer reported closing balance" : "Cashier reported closing balance"}>
         {editing ? (
           <>
-            <label className="sr-only" htmlFor={`${id}-remaining`}>Closing balance ({symbol})</label>
+            <label className="sr-only" htmlFor={`${id}-remaining`}>{stage === "confirmer" ? "Confirmer reported closing balance" : "Cashier reported closing balance"} ({symbol})</label>
             <AmountInput id={`${id}-remaining`} name="remaining" form={id} min="0" required defaultValue={remainingRaw} className={styles.editInput} placeholder="0" />
           </>
         ) : remainingDisplay}
