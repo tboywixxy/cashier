@@ -56,7 +56,7 @@ export function ReportCells({ openingBalance, amountReceived, sentToCashiers, am
       <label className="sr-only" htmlFor={`${id}-left`}>Closing balance ({symbol})</label>
       <AmountInput id={`${id}-left`} name="remaining" form={id} min="0" required defaultValue={amountLeft} className={styles.inlineInput} placeholder="0" />
     </> : amountLeft === undefined ? "—" : formatBalanceAmount(amountLeft, typeName)}</td>
-    <td>{editable && (editing ? <button type="button" className={styles.reportAction} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
+    <td>{editable && (editing ? <button type="button" className={`${styles.reportAction} ${styles.reportSave}`} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
       : <button type="button" className={styles.reportAction} onClick={openEditor}>{saved ? "Edit" : "Add"}</button>)}</td>
   </>;
 }

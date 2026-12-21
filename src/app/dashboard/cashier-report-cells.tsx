@@ -57,7 +57,7 @@ export function CashierReportCells({ opening, received, spent, remaining, typeNa
       <label className="sr-only" htmlFor={`${id}-remaining`}>Closing balance ({symbol})</label>
       <AmountInput id={`${id}-remaining`} name="remaining" form={id} min="0" required defaultValue={remaining} className={styles.inlineInput} placeholder="0" />
     </> : remaining === undefined ? "—" : formatBalanceAmount(remaining, typeName)}</td>
-    <td>{editable && (editing ? <button type="button" className={styles.reportAction} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
+    <td>{editable && (editing ? <button type="button" className={`${styles.reportAction} ${styles.reportSave}`} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
       : <button type="button" className={styles.reportAction} onClick={openEditor}>{received === undefined ? "Add" : "Edit"}</button>)}</td>
   </>;
 }

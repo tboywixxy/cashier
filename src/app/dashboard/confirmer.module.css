@@ -113,6 +113,8 @@
 }
 
 .reportAction:hover { background: #dfeafe; }
+.reportSave { background: var(--accent); color: #fff; }
+.reportSave:hover { background: var(--accent-hover); }
 .inlineInput, .inlineEdit input, .report td form input:not([type="hidden"]) {
   width: 100%;
   min-width: 0;
@@ -124,7 +126,8 @@
 }
 .inlineEdit { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .inlineEdit input { max-width: 130px; text-align: right; }
-.inlineEdit button:not(.btn) { color: var(--accent); font-weight: 650; white-space: nowrap; }
+.inlineEdit button:not(:global(.btn)) { color: var(--accent); font-weight: 650; white-space: nowrap; }
+.inlineEdit :global(.btn) { color: #fff; white-space: nowrap; }
 .sentCell { white-space: nowrap; }
 .dialog { text-align: left; font-weight: 400; font-size: 1rem; white-space: normal; }
 .dialog h2 { font-weight: 680; }
