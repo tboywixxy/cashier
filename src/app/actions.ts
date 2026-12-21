@@ -633,6 +633,32 @@ async function requireCompanyToday(
   }
 }
 
+export async function setFundingTotalsBatch(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const period = required(form.get("period"), "Shift", 20);
+    if (!["morning", "night"].includes(period)) throw new InputError("Choose Morning or Night shift.");
+    const rows: { confirmer_id: string; balance_type_id: string; amount: string }[] = [];
+    for (const [key, value] of form.entries()) {
+      if (!key.startsWith("amount:")) continue;
+      const [, confirmerId, typeId, extra] = key.split(":");
+      if (extra) throw new InputError("Invalid funding row.");
+      const raw = typeof value === "string" ? value.trim() : "";
+      rows.push({
+        confirmer_id: uuid(confirmerId, "confirmer"),
+        balance_type_id: uuid(typeId, "balance type"),
+        amount: raw === "" ? "0" : amount(raw, true),
+      });
+    }
+    if (!rows.length) throw new InputError("No amounts to save.");
+    fail((await supabase.rpc("admin_set_funding_totals", {
+      p_date: date(form.get("business_date")),
+      p_period: period,
+      p_rows: rows,
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
 export async function recordDeviceAllocation(form: FormData) {
   await perform(async () => {
     const { supabase, actor } = await requireActor(["confirmer"]);

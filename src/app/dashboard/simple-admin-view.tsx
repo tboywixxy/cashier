@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { SendMoneyModal } from "@/components/send-money-modal";
 import { DashboardTabs } from "@/components/dashboard-tabs";
-import { recordFundingBatch } from "@/app/actions";
-import { AllocationRequestId } from "@/components/allocation-request-id";
+import { setFundingTotalsBatch } from "@/app/actions";
 import { AmountInput } from "@/components/amount-input";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Empty } from "@/components/ui";
@@ -110,20 +109,21 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
     .slice(0, 100);
   const sendForm = (availableConfirmers.length && types.length ? (
-    <form action={recordFundingBatch} className="funding-table-form" data-managed-submit>
+    <form action={setFundingTotalsBatch} className="funding-table-form" data-managed-submit>
       <input type="hidden" name="return_to" value={`${basePath}?date=${day}${shiftParam}`} />
       <input type="hidden" name="business_date" value={day} />
       <input type="hidden" name="period" value={shiftFilter} />
-      <AllocationRequestId actorId={actor.id} date={day} kind="funding" scope={`batch:${shiftFilter}`} />
-      <p className="tiny">{shiftDisplayLabel(shiftFilter, true)} · {day}. Saved totals are shown below. Enter only new amounts to add.</p>
+      <p className="tiny">{shiftDisplayLabel(shiftFilter, true)} · {day}. Edit the total amount sent to each confirmer directly.</p>
       <div className="tablewrap"><table className="table"><thead><tr><th scope="col">Confirmer</th>{types.map((type) => <th scope="col" key={type.id}>{type.name}</th>)}</tr></thead><tbody>
-        {availableConfirmers.map((person) => <tr key={person.id}><th scope="row">{person.full_name}</th>{types.map((type) => <td key={type.id}>
-          <div className="funding-saved-amount">Sent: {formatBalanceAmount(shiftSummaries.find((row) => row.confirmer_id === person.id && row.period === shiftFilter && row.balance_type_id === type.id)?.boss_sent ?? "0", type.name)}</div>
-          <label className="sr-only" htmlFor={`funding-${person.id}-${type.id}`}>{person.full_name} · {type.name} additional amount sent</label>
-          <AmountInput id={`funding-${person.id}-${type.id}`} name={`amount:${person.id}:${type.id}`} min="0" placeholder="Add amount" />
-        </td>)}</tr>)}
+        {availableConfirmers.map((person) => <tr key={person.id}><th scope="row">{person.full_name}</th>{types.map((type) => {
+          const savedTotal = shiftSummaries.find((row) => row.confirmer_id === person.id && row.period === shiftFilter && row.balance_type_id === type.id)?.boss_sent ?? "0";
+          return <td key={type.id}>
+            <label className="sr-only" htmlFor={`funding-${person.id}-${type.id}`}>{person.full_name} · {type.name} total amount sent</label>
+            <AmountInput id={`funding-${person.id}-${type.id}`} name={`amount:${person.id}:${type.id}`} min="0" defaultValue={savedTotal} placeholder="0" />
+          </td>;
+        })}</tr>)}
       </tbody></table></div>
-      <SubmitButton pendingLabel="Saving notes…" disabled={!subscriptionActive(company)}>Add amounts</SubmitButton>
+      <SubmitButton pendingLabel="Saving…" disabled={!subscriptionActive(company)}>Save amounts</SubmitButton>
     </form>
   ) : <Empty text="Add an active confirmer and a money type first." />);
   return <div className="grid simple-workspace">
