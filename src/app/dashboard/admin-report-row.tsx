@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from "react";
 import { adminEditStaffReport } from "@/app/actions";
 import { AmountInput } from "@/components/amount-input";
 import { balanceCurrencySymbol } from "@/lib/amount-format";
@@ -56,6 +56,7 @@ export function AdminReportRow({
   editable: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [saving, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const saveRequested = useRef(false);
   const id = useId();
@@ -71,16 +72,23 @@ export function AdminReportRow({
     saveRequested.current = false;
   }
   function save() {
+    if (saving || !formRef.current?.reportValidity()) return;
     saveRequested.current = true;
-    formRef.current?.requestSubmit();
+    formRef.current.requestSubmit();
     saveRequested.current = false;
+  }
+  function submitAction(formData: FormData) {
+    startTransition(async () => {
+      await adminEditStaffReport(formData);
+      setEditing(false);
+    });
   }
 
   return (
     <>
       <td className={styles.number}>
         {editing ? (
-          <form ref={formRef} id={id} action={adminEditStaffReport} data-managed-submit onSubmit={onSubmit}>
+          <form ref={formRef} id={id} action={submitAction} data-managed-submit onSubmit={onSubmit}>
             <input type="hidden" name="stage" value={stage} />
             <input type="hidden" name="business_date" value={day} />
             <input type="hidden" name="period" value={period} />
@@ -133,8 +141,8 @@ export function AdminReportRow({
       <td className={styles.actionCell}>
         {editable && (editing ? (
           <span className={styles.editActions}>
-            <button type="button" className={styles.saveAction} onClick={save}>Save</button>
-            <button type="button" className={styles.cancelAction} onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" className={styles.saveAction} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
+            <button type="button" className={styles.cancelAction} disabled={saving} onClick={() => setEditing(false)}>Cancel</button>
           </span>
         ) : (
           <button type="button" className={styles.editAction} onClick={openEditor}>Edit</button>

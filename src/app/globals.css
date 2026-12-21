@@ -61,12 +61,12 @@ button {
   cursor: pointer;
 }
 button:disabled { cursor: not-allowed; opacity: .58; }
-button[aria-busy="true"] { cursor: wait; opacity: .78; }
+button[aria-busy="true"] { display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: wait; opacity: .82; }
 form[aria-busy="true"] button:not([type="button"]):not([type="reset"]), form[aria-busy="true"] input[type="submit"] { pointer-events: none; cursor: wait; }
-button[aria-disabled="true"], :is(a.btn, a.dashboard-tab, a.sidebar-link, .simple-shift-switcher a, .cashier-shift-switcher a, .cashier-step-tabs a)[aria-busy="true"] { opacity: .68; pointer-events: none; cursor: wait; }
-:is(button, a.btn, .simple-shift-switcher a, .cashier-shift-switcher a, .cashier-step-tabs a)[data-submitting="true"] { display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: wait; }
-:is(button, a.btn, a.dashboard-tab, .simple-shift-switcher a, .cashier-shift-switcher a, .cashier-step-tabs a)[data-submitting="true"]:not(:has(.button-spinner))::before, .button-spinner { content: ""; display: inline-block; flex: 0 0 15px; width: 15px; height: 15px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: button-spin .7s linear infinite; }
-.sidebar-link[data-submitting="true"]::after { content: ""; display: inline-block; flex: 0 0 14px; width: 14px; height: 14px; margin-left: auto; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: button-spin .7s linear infinite; }
+button[aria-disabled="true"], :is(a.btn, a.dashboard-tab, a.sidebar-link, .simple-shift-switcher a, .cashier-shift-switcher a, .cashier-step-tabs a)[aria-busy="true"] { opacity: .72; pointer-events: none; cursor: wait; }
+:is(button, a.btn, a.dashboard-tab, .simple-shift-switcher a, .cashier-shift-switcher a, .cashier-step-tabs a)[data-submitting="true"] { display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: wait; white-space: nowrap; }
+:is(button, a.btn, a.dashboard-tab, .simple-shift-switcher a, .cashier-shift-switcher a, .cashier-step-tabs a)[data-submitting="true"]:not(:has(.button-spinner))::before, .button-spinner { content: ""; display: inline-block; flex: 0 0 15px; width: 15px; height: 15px; border: 2px solid color-mix(in srgb, currentColor 26%, transparent); border-top-color: currentColor; border-right-color: currentColor; border-radius: 50%; animation: button-spin .65s linear infinite; }
+.sidebar-link[data-submitting="true"]::after { content: ""; display: inline-block; flex: 0 0 14px; width: 14px; height: 14px; margin-left: auto; border: 2px solid color-mix(in srgb, currentColor 26%, transparent); border-top-color: currentColor; border-right-color: currentColor; border-radius: 50%; animation: button-spin .65s linear infinite; }
 .sidebar-collapsed .sidebar-link[data-submitting="true"] > svg { display: none; }
 .sidebar-collapsed .sidebar-link[data-submitting="true"]::after { margin-left: 0; order: -1; }
 .activity-page-arrow[data-submitting="true"] > svg { display: none; }
@@ -1600,6 +1600,7 @@ body:has(.dashboard-shell) {
   .report-drawer-notes, .activity-item p, .activity-item small { overflow-wrap: anywhere; }
   .stat-card strong, .mini-stats strong { overflow-wrap: anywhere; }
   .app-toast { top: auto; bottom: 16px; left: 12px; right: 12px; width: auto; max-width: none; }
+  .button-spinner, :is(button, a.btn, a.dashboard-tab, .simple-shift-switcher a, .cashier-shift-switcher a, .cashier-step-tabs a)[data-submitting="true"]:not(:has(.button-spinner))::before { flex: 0 0 14px; width: 14px; height: 14px; }
 }
 @media (max-width: 380px) {
   .authwrap { padding: 12px; }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type MouseEvent, type FormEvent } from "react";
+import { useId, useRef, useState, useTransition, type MouseEvent, type FormEvent } from "react";
 import { AmountInput } from "@/components/amount-input";
 import { balanceCurrencySymbol, formatBalanceAmount } from "@/lib/amount-format";
 import { correctOwnAllocation, recordStaffDailyMoney } from "@/app/actions";
@@ -10,6 +10,7 @@ export function ReportCells({ openingBalance, amountReceived, sentToCashiers, am
   openingBalance?: string | null; amountReceived?: string; sentToCashiers: string; amountLeft?: string; typeName: string; typeId: string; day: string; shift: string; saved: boolean; editable?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [saving, startTransition] = useTransition();
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const saveRequested = useRef(false);
@@ -23,9 +24,21 @@ export function ReportCells({ openingBalance, amountReceived, sentToCashiers, am
     if (!saveRequested.current) event.preventDefault();
     saveRequested.current = false;
   }
+  function save() {
+    if (saving || !formRef.current?.reportValidity()) return;
+    saveRequested.current = true;
+    formRef.current.requestSubmit();
+    saveRequested.current = false;
+  }
+  function submitAction(formData: FormData) {
+    startTransition(async () => {
+      await recordStaffDailyMoney(formData);
+      setEditing(false);
+    });
+  }
   return <>
     <td>
-      {editing ? <form ref={formRef} id={id} action={recordStaffDailyMoney} data-managed-submit onSubmit={submitOnlyAfterSave}>
+      {editing ? <form ref={formRef} id={id} action={submitAction} data-managed-submit onSubmit={submitOnlyAfterSave}>
         <input type="hidden" name="business_date" value={day} />
         <input type="hidden" name="period" value={shift} />
         <input type="hidden" name="balance_type_id" value={typeId} />
@@ -43,11 +56,7 @@ export function ReportCells({ openingBalance, amountReceived, sentToCashiers, am
       <label className="sr-only" htmlFor={`${id}-left`}>Closing balance ({symbol})</label>
       <AmountInput id={`${id}-left`} name="remaining" form={id} min="0" required defaultValue={amountLeft} className={styles.inlineInput} placeholder="0" />
     </> : amountLeft === undefined ? "—" : formatBalanceAmount(amountLeft, typeName)}</td>
-    <td>{editable && (editing ? <button type="button" className={styles.reportAction} onClick={() => {
-      saveRequested.current = true;
-      formRef.current?.requestSubmit();
-      saveRequested.current = false;
-    }}>Save</button>
+    <td>{editable && (editing ? <button type="button" className={styles.reportAction} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
       : <button type="button" className={styles.reportAction} onClick={openEditor}>{saved ? "Edit" : "Add"}</button>)}</td>
   </>;
 }
@@ -56,6 +65,7 @@ export function SentAmountCell({ id: allocationId, amount, typeName, day, shift,
   id: string; amount: string; typeName: string; day: string; shift: string; deviceId: string; editable?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [saving, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const saveRequested = useRef(false);
   function openEditor(event: MouseEvent<HTMLButtonElement>) {
@@ -67,19 +77,27 @@ export function SentAmountCell({ id: allocationId, amount, typeName, day, shift,
     if (!saveRequested.current) event.preventDefault();
     saveRequested.current = false;
   }
+  function save() {
+    if (saving || !formRef.current?.reportValidity()) return;
+    saveRequested.current = true;
+    formRef.current.requestSubmit();
+    saveRequested.current = false;
+  }
+  function submitAction(formData: FormData) {
+    startTransition(async () => {
+      await correctOwnAllocation(formData);
+      setEditing(false);
+    });
+  }
   return <td className={styles.sentCell}>{editing ?
-    <form ref={formRef} action={correctOwnAllocation} className={styles.inlineEdit} data-managed-submit onSubmit={submitOnlyAfterSave}>
+    <form ref={formRef} action={submitAction} className={styles.inlineEdit} data-managed-submit onSubmit={submitOnlyAfterSave}>
       <input type="hidden" name="allocation_id" value={allocationId} />
       <input type="hidden" name="business_date" value={day} />
       <input type="hidden" name="return_to" value={`/dashboard?device=${deviceId}&shift=${shift}`} />
       <label className="sr-only" htmlFor={`sent-${allocationId}`}>Reported sent ({balanceCurrencySymbol(typeName)})</label>
       <AmountInput id={`sent-${allocationId}`} name="amount" required min="0.01" defaultValue={amount} />
       <input type="hidden" name="reason" value="Corrected reported sent amount" />
-      <button type="button" onClick={() => {
-        saveRequested.current = true;
-        formRef.current?.requestSubmit();
-        saveRequested.current = false;
-      }}>Save</button>
+      <button type="button" disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
     </form> : <span className={styles.inlineEdit}>
       {formatBalanceAmount(amount, typeName)}
       {editable && <button type="button" onClick={openEditor}>Edit</button>}
