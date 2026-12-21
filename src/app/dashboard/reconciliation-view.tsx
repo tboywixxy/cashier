@@ -81,7 +81,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
             <th scope="col">Shift</th>
             <th scope="col">Money type</th>
             <th scope="col" className={styles.number}>Opening balance</th>
-            <th scope="col" className={styles.number}>{stage === "confirmer" ? "Admin sent" : "Confirmer sent"}</th>
+            <th scope="col" className={styles.number}>{stage === "confirmer" ? "Admin sent" : "Confirmer reported sent"}</th>
             <th scope="col" className={styles.number}>{stage === "confirmer" ? "Confirmer reported received" : "Cashier reported received"}</th>
             {stage === "confirmer" ? <th scope="col" className={styles.number}>Sent to cashiers</th> : <th scope="col" className={styles.number}>Cashier reported spent</th>}
             <th scope="col" className={styles.number}>Expected closing</th>
@@ -136,7 +136,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
     {(!stage || stage === "confirmer") && comparisonTable("confirmer")}
     {(!stage || stage === "cashier") && comparisonTable("cashier")}
     <p className={"span12 " + styles.note}>{stage === "cashier"
-      ? "Green means amounts match; red means a mismatch. Expected closing = Opening balance + Confirmer sent − Cashier reported spent; — means no report."
+      ? "Green means amounts match; red means a mismatch. Expected closing = Opening balance + Confirmer reported sent − Cashier reported spent; — means no report."
       : "Green means amounts match; red means a mismatch. Expected closing = Opening balance + Confirmer reported received − Sent to cashiers; — means no report."}</p>
   </div>;
 }

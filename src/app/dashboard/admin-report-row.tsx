@@ -101,10 +101,10 @@ export function AdminReportRow({
           </form>
         ) : openingDisplay}
       </td>
-      <td className={`${styles.number} ${editing ? "" : receiptClass}`} data-label={stage === "confirmer" ? "Admin sent" : "Confirmer sent"}>
+      <td className={`${styles.number} ${editing ? "" : receiptClass}`} data-label={stage === "confirmer" ? "Admin sent" : "Confirmer reported sent"}>
         {editing ? (
           <>
-            <label className="sr-only" htmlFor={`${id}-sent`}>{stage === "confirmer" ? "Admin sent" : "Confirmer sent"} ({symbol})</label>
+            <label className="sr-only" htmlFor={`${id}-sent`}>{stage === "confirmer" ? "Admin sent" : "Confirmer reported sent"} ({symbol})</label>
             <AmountInput id={`${id}-sent`} name="sent" form={id} min="0" required defaultValue={sentRaw} className={styles.editInput} placeholder="0" />
           </>
         ) : sentDisplay}
