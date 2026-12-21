@@ -32,9 +32,71 @@
 .cancelAction { background: #eef1f5; color: #475467; }
 .cancelAction:hover { background: #e1e6ee; }
 .note { margin: 0; color: #69756f; font-size: 12px; line-height: 1.5; }
-@media (max-width: 640px) {
-  .table { font-size: 12px; }
-  .table th, .table td { padding: 9px 8px; }
-  .editInput { width: 82px; min-width: 72px; padding: 6px; font-size: 13px; }
-  .editAction, .saveAction, .cancelAction { padding: 6px 10px; min-height: 32px; }
+@media (max-width: 720px) {
+  .scroll { border: 0; overflow: visible; }
+  .table, .table tbody { display: block; width: 100%; }
+  .table thead { display: none; }
+  .table tbody { display: grid; gap: 12px; }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr;
+    border: 1px solid #dce3df;
+    border-radius: 12px;
+    background: #fff !important;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+  }
+  .table tbody th {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    background: #eef3f0;
+    padding: 11px 14px;
+    border-right: 0;
+    border-bottom: 1px solid #dce3df;
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .table tbody th small { margin-top: 0; font-size: 12px; }
+  .table .shiftCell { display: none !important; }
+  .table tbody td[data-label] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-right: 0;
+    border-bottom: 1px solid #eef2f0;
+    font-size: 13.5px;
+    white-space: normal;
+  }
+  .table tbody td[data-label]::before {
+    content: attr(data-label);
+    color: #52605a;
+    font-size: 12.5px;
+    font-weight: 500;
+    text-align: left;
+  }
+  .table tbody td:has(input:not([type="hidden"])) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    text-align: left;
+  }
+  .table tbody td form { width: 100%; }
+  .editInput { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; font-size: 16px; text-align: left; }
+  .table .actionCell {
+    display: block;
+    padding: 12px 14px;
+    border-right: 0;
+    border-bottom: 0;
+    text-align: stretch;
+  }
+  .table .actionCell:empty { display: none; }
+  .editAction { width: 100%; min-height: 42px; font-size: 14px; }
+  .editActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .saveAction, .cancelAction { width: 100%; min-height: 42px; font-size: 14px; }
+  .table .empty { display: block; border: 0; }
 }

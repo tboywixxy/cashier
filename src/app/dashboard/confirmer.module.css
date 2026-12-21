@@ -113,8 +113,13 @@
 }
 
 .reportAction:hover { background: #dfeafe; }
+.reportActions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.reportActions .reportAction { margin-left: 0; }
 .reportSave { background: var(--accent); color: #fff; }
 .reportSave:hover { background: var(--accent-hover); }
+.reportCancel { background: #eef1f5; color: #475467; }
+.reportCancel:hover { background: #e1e6ee; }
+.actionCell { text-align: right; }
 .inlineInput, .inlineEdit input, .report td form input:not([type="hidden"]) {
   width: 100%;
   min-width: 0;
@@ -187,34 +192,70 @@
   .panel { --gutter: 16px; }
   .switcher { gap: 16px; }
   .switcher button { font-size: .85rem; }
-  .report th:last-child { width: 104px; }
+  .report th:last-child { width: 140px; }
   .toolbar > button { font-size: .87rem; padding-inline: 12px; }
 }
 
-@container (max-width: 720px) {
-  .report { min-width: 680px; }
-  .totals { min-width: 520px; }
-}
-
-/* The persistent sidebar can leave less space than the viewport suggests. */
-@container (max-width: 560px) {
-  .heading { padding-block: 14px; flex-wrap: wrap; }
-  .heading h2 { font-size: 1.05rem; }
-  .progress { font-size: .76rem; gap: 6px; }
-  .progress progress { width: 42px; }
-  .panel :is(th, td) { padding-inline: 10px; }
-  .panel :is(th, td):first-child { padding-left: var(--gutter); }
-  .panel :is(th, td):last-child { padding-right: var(--gutter); }
-  .panel thead th { font-size: .75rem; }
-  .report, .totals { font-size: .84rem; }
-  .report th:first-child { width: 120px; }
-  .report th:last-child { width: 82px; }
-  .reportAction { padding: 6px 8px; font-size: .8rem; min-width: 58px; }
-  .toolbar { flex-direction: column-reverse; align-items: stretch; padding-bottom: 0; gap: 4px; }
-  .switcher { justify-content: space-between; gap: 5px; }
-  .switcher button { font-size: clamp(.72rem, 3.7cqi, .875rem); }
-  .switcher [aria-pressed="true"]::after { bottom: -1px; }
-  .transfers li { gap: 9px; }
-  .transfers li > strong { font-size: .88rem; }
-  .inlineEdit { flex-wrap: wrap; }
+/* Mobile stacked card layout: zero horizontal scrolling, thumb-friendly editing. */
+@media (max-width: 720px) {
+  .tableScroll { overflow: visible; }
+  .report, .totals { display: block; width: 100%; min-width: 0; font-size: .92rem; }
+  .report thead, .totals thead { display: none; }
+  .report tbody, .totals tbody { display: grid; gap: 12px; padding: 0 var(--gutter) 16px; }
+  .report tbody tr, .totals tbody tr {
+    display: grid;
+    grid-template-columns: 1fr;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--paper);
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+  }
+  .panel tbody tr + tr { border-top: 1px solid var(--line); }
+  .report tbody th {
+    display: flex;
+    align-items: center;
+    background: var(--surface-subtle);
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    width: auto;
+  }
+  .report tbody td, .totals tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-top: 1px solid #f0f3f7;
+    text-align: right;
+  }
+  .totals tbody td:first-child { border-top: 0; background: var(--surface-subtle); font-weight: 650; }
+  .report tbody td[data-label]::before, .totals tbody td[data-label]::before {
+    content: attr(data-label);
+    color: #59677c;
+    font-size: .82rem;
+    font-weight: 500;
+    text-align: left;
+    flex: 0 0 auto;
+  }
+  .report tbody td:has(input:not([type="hidden"])), .totals tbody td:has(input:not([type="hidden"])) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    text-align: left;
+  }
+  .report tbody td form, .totals tbody td form { width: 100%; }
+  .inlineInput, .report td form input:not([type="hidden"]) { min-height: 44px; padding: 10px 12px; font-size: 16px; }
+  .totals .inlineEdit { width: 100%; justify-content: space-between; gap: 10px; }
+  .totals .inlineEdit input { max-width: none; flex: 1; text-align: left; min-height: 44px; font-size: 16px; }
+  .totals :is(th, td):last-child { text-align: right; }
+  .shiftCell { display: none !important; }
+  .actionCell {
+    display: block !important;
+    padding: 12px 14px !important;
+    border-top: 1px solid #eef2f6;
+  }
+  .actionCell:empty { display: none !important; }
+  .reportAction { width: 100%; min-height: 42px; font-size: .92rem; margin-left: 0; }
+  .reportActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin-left: 0; }
 }

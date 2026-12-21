@@ -131,16 +131,16 @@ export async function SimpleConfirmerView({ supabase, actor, company, date, shif
             const name = typeName(item.balance_type_id);
             const period = shiftPeriodOf(item.device_shift_id);
             return <tr key={item.id}>
-              <td>{personName(item.cashier_id)}{deviceName(dayShifts.find((shift) => shift.id === item.device_shift_id)?.device_id) ? <span className="tiny"> · {deviceName(dayShifts.find((shift) => shift.id === item.device_shift_id)?.device_id)}</span> : null}</td>
-              <td><Badge tone={period === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(period)}</Badge></td>
-              <td>{name}</td>
+              <td data-label="Cashier">{personName(item.cashier_id)}{deviceName(dayShifts.find((shift) => shift.id === item.device_shift_id)?.device_id) ? <span className="tiny"> · {deviceName(dayShifts.find((shift) => shift.id === item.device_shift_id)?.device_id)}</span> : null}</td>
+              <td className={styles.shiftCell}><Badge tone={period === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(period)}</Badge></td>
+              <td data-label="Money type">{name}</td>
               <SentAmountCell id={item.id} amount={effectiveAmount(item)} typeName={name} day={day} shift={activeShift} deviceId={deviceId} editable={isToday} />
             </tr>;
           })}{isToday && missingTypes.map((type) => <tr key={`new-${type.id}`}>
-            <td>{personName(assignment.cashier_id)}</td>
-            <td><Badge tone={activeShift === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(activeShift)}</Badge></td>
-            <td>{type.name}</td>
-            <td><form action={recordAllocation} className={styles.inlineEdit} data-managed-submit>
+            <td data-label="Cashier">{personName(assignment.cashier_id)}</td>
+            <td className={styles.shiftCell}><Badge tone={activeShift === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(activeShift)}</Badge></td>
+            <td data-label="Money type">{type.name}</td>
+            <td data-label="Reported sent"><form action={recordAllocation} className={styles.inlineEdit} data-managed-submit>
               <input type="hidden" name="return_to" value={`/dashboard?device=${deviceId}&shift=${activeShift}`} />
               <input type="hidden" name="business_date" value={day} />
               <input type="hidden" name="device_shift_assignment_id" value={assignment.id} />

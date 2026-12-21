@@ -287,6 +287,8 @@ p {
   color: #825716;
   border: 1px solid #f2dfb1;
 }
+.dashboard-intro-meta { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dashboard-intro-role { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .75rem; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
 .app-toast {
   position: fixed;
   z-index: 1000;

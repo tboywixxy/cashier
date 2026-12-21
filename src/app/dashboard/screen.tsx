@@ -199,7 +199,17 @@ export default async function DashboardScreen({
   const operationsDate = section === "operations" && company && params.date
     ? (/^\d{4}-\d{2}-\d{2}$/.test(params.date ?? "") ? params.date! : businessToday(company.timezone))
     : null;
-  const headerDate = operationsDate ?? roleDate;
+  const adminDate = actor.role === "company_admin" && company
+    ? (/^\d{4}-\d{2}-\d{2}$/.test(params.date ?? "") ? params.date! : businessToday(company.timezone))
+    : null;
+  const headerDate = operationsDate ?? roleDate ?? adminDate;
+  const roleBadgeLabel = actor.role === "company_admin"
+    ? "Admin"
+    : actor.role === "confirmer"
+      ? "Confirmer"
+      : actor.role === "cashier"
+        ? "Cashier"
+        : "Platform Admin";
   const title =
     section === "profile" ? "Your profile" : actor.role === "platform_admin"
       ? section === "activity" ? "Platform activity" : "Platform overview"
@@ -224,9 +234,12 @@ export default async function DashboardScreen({
       header={<>
           <div className="dashboard-intro-left">
             <h2>{title}</h2>
-            {headerDate && <span className="dashboard-intro-date">{new Intl.DateTimeFormat("en-US", {
-              weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
-            }).format(new Date(`${headerDate}T12:00:00Z`))}</span>}
+            <div className="dashboard-intro-meta">
+              {headerDate && <span className="dashboard-intro-date">{new Intl.DateTimeFormat("en-US", {
+                weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC",
+              }).format(new Date(`${headerDate}T12:00:00Z`))}</span>}
+              <span className="dashboard-intro-role">{roleBadgeLabel}</span>
+            </div>
           </div>
           <div className="dashboard-header-actions">
           {roleDate && (actor.role === "confirmer" || actor.role === "cashier") && <RoleDatePicker key={`${actor.role}:${roleDate}`} date={roleDate} role={actor.role} />}

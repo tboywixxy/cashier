@@ -94,8 +94,8 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
             const canEdit = (row.period === "morning" || row.period === "night") && (stage === "confirmer" || !!row.shift);
             return <tr key={row.key}>
               <th scope="row">{personName(row.personId)}{row.shift && <small>{devices.find((device) => device.id === row.shift?.device_id)?.name ?? "Unknown device"}</small>}</th>
-              <td>{periodName(row.period)}</td>
-              <td>{name}</td>
+              <td className={styles.shiftCell}>{periodName(row.period)}</td>
+              <td data-label="Money type">{name}</td>
               <AdminReportRow
                 stage={stage}
                 day={day}

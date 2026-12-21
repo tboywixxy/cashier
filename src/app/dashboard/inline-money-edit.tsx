@@ -37,7 +37,7 @@ export function ReportCells({ openingBalance, amountReceived, sentToCashiers, am
     });
   }
   return <>
-    <td>
+    <td data-label="Opening balance">
       {editing ? <form ref={formRef} id={id} action={submitAction} data-managed-submit onSubmit={submitOnlyAfterSave}>
         <input type="hidden" name="business_date" value={day} />
         <input type="hidden" name="period" value={shift} />
@@ -47,16 +47,19 @@ export function ReportCells({ openingBalance, amountReceived, sentToCashiers, am
         <AmountInput id={`${id}-opening`} name="opening" required min="0" defaultValue={openingBalance ?? undefined} placeholder="0" />
       </form> : openingBalance == null ? "—" : formatBalanceAmount(openingBalance, typeName)}
     </td>
-    <td>{editing ? <>
+    <td data-label="Received from boss">{editing ? <>
       <label className="sr-only" htmlFor={`${id}-received`}>Received from boss ({symbol})</label>
       <AmountInput id={`${id}-received`} name="received" form={id} required min="0" defaultValue={amountReceived} className={styles.inlineInput} placeholder="0" />
     </> : amountReceived === undefined ? "—" : formatBalanceAmount(amountReceived, typeName)}</td>
-    <td>{sentToCashiers}</td>
-    <td>{editing ? <>
+    <td data-label="Sent to cashiers">{sentToCashiers}</td>
+    <td data-label="Closing balance">{editing ? <>
       <label className="sr-only" htmlFor={`${id}-left`}>Closing balance ({symbol})</label>
       <AmountInput id={`${id}-left`} name="remaining" form={id} min="0" required defaultValue={amountLeft} className={styles.inlineInput} placeholder="0" />
     </> : amountLeft === undefined ? "—" : formatBalanceAmount(amountLeft, typeName)}</td>
-    <td>{editable && (editing ? <button type="button" className={`${styles.reportAction} ${styles.reportSave}`} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
+    <td className={styles.actionCell}>{editable && (editing ? <span className={styles.reportActions}>
+      <button type="button" className={`${styles.reportAction} ${styles.reportSave}`} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
+      <button type="button" className={`${styles.reportAction} ${styles.reportCancel}`} disabled={saving} onClick={() => setEditing(false)}>Cancel</button>
+    </span>
       : <button type="button" className={styles.reportAction} onClick={openEditor}>{saved ? "Edit" : "Add"}</button>)}</td>
   </>;
 }
@@ -89,7 +92,7 @@ export function SentAmountCell({ id: allocationId, amount, typeName, day, shift,
       setEditing(false);
     });
   }
-  return <td className={styles.sentCell}>{editing ?
+  return <td className={styles.sentCell} data-label="Reported sent">{editing ?
     <form ref={formRef} action={submitAction} className={styles.inlineEdit} data-managed-submit onSubmit={submitOnlyAfterSave}>
       <input type="hidden" name="allocation_id" value={allocationId} />
       <input type="hidden" name="business_date" value={day} />

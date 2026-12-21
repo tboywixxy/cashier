@@ -86,7 +86,7 @@ export function AdminReportRow({
 
   return (
     <>
-      <td className={styles.number}>
+      <td className={styles.number} data-label="Opening balance">
         {editing ? (
           <form ref={formRef} id={id} action={submitAction} data-managed-submit onSubmit={onSubmit}>
             <input type="hidden" name="stage" value={stage} />
@@ -101,7 +101,7 @@ export function AdminReportRow({
           </form>
         ) : openingDisplay}
       </td>
-      <td className={`${styles.number} ${editing ? "" : receiptClass}`}>
+      <td className={`${styles.number} ${editing ? "" : receiptClass}`} data-label={stage === "confirmer" ? "Admin sent" : "Confirmer sent"}>
         {editing ? (
           <>
             <label className="sr-only" htmlFor={`${id}-sent`}>{stage === "confirmer" ? "Admin sent" : "Confirmer sent"} ({symbol})</label>
@@ -109,7 +109,7 @@ export function AdminReportRow({
           </>
         ) : sentDisplay}
       </td>
-      <td className={`${styles.number} ${editing ? "" : receiptClass}`}>
+      <td className={`${styles.number} ${editing ? "" : receiptClass}`} data-label={stage === "confirmer" ? "Confirmer reported received" : "Cashier reported received"}>
         {editing ? (
           <>
             <label className="sr-only" htmlFor={`${id}-received`}>Reported received ({symbol})</label>
@@ -118,9 +118,9 @@ export function AdminReportRow({
         ) : receivedDisplay}
       </td>
       {stage === "confirmer" ? (
-        <td className={`${styles.number} ${balanceClass}`}>{outgoingDisplay}</td>
+        <td className={`${styles.number} ${balanceClass}`} data-label="Sent to cashiers">{outgoingDisplay}</td>
       ) : (
-        <td className={styles.number}>
+        <td className={styles.number} data-label="Cashier reported spent">
           {editing ? (
             <>
               <label className="sr-only" htmlFor={`${id}-spent`}>Money spent ({symbol})</label>
@@ -129,8 +129,8 @@ export function AdminReportRow({
           ) : spentDisplay}
         </td>
       )}
-      <td className={styles.number}>{expectedDisplay}</td>
-      <td className={`${styles.number} ${editing ? "" : balanceClass}`}>
+      <td className={styles.number} data-label="Expected closing">{expectedDisplay}</td>
+      <td className={`${styles.number} ${editing ? "" : balanceClass}`} data-label="Closing balance">
         {editing ? (
           <>
             <label className="sr-only" htmlFor={`${id}-remaining`}>Closing balance ({symbol})</label>
