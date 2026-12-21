@@ -4,11 +4,11 @@ import { useEffect, useRef } from "react";
 import { consumeSavedAllocation } from "@/lib/allocation-request-state.mjs";
 
 // Keep the same key across a lost response or an error-page retry in this tab.
-export function AllocationRequestId({ actorId, date }: { actorId: string; date: string }) {
+export function AllocationRequestId({ actorId, date, kind = "allocation", scope = "" }: { actorId: string; date: string; kind?: "allocation" | "funding"; scope?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const warning = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    const key = `allocation-request:${actorId}:${date}`;
+    const key = `${kind}-request:${actorId}:${date}${scope ? `:${scope}` : ""}`;
     try {
       const url = new URL(window.location.href);
       if (consumeSavedAllocation(sessionStorage, key, url)) {
@@ -26,6 +26,6 @@ export function AllocationRequestId({ actorId, date }: { actorId: string; date: 
       if (input.current) input.current.value = "";
       if (warning.current) warning.current.hidden = false;
     }
-  }, [actorId, date]);
+  }, [actorId, date, kind, scope]);
   return <><input ref={input} type="hidden" name="request_id" defaultValue="" /><p ref={warning} className="form-warning" hidden>Unable to prepare a safe submission. Enable browser storage and reload.</p></>;
 }

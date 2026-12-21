@@ -4,6 +4,7 @@ import { DeviceShiftOpening } from "@/components/device-shift-opening";
 import { TransferResponse } from "@/components/transfer-response";
 import { transferEvents, transferState } from "@/lib/transfer-state";
 import { ConfirmForm } from "@/components/confirm-form";
+import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Empty, Field } from "@/components/ui";
 import { businessToday, displayTime, transferTimeIssue } from "@/lib/format";
 import type { Actor } from "@/lib/auth";
@@ -105,7 +106,7 @@ export async function CashierShiftsView({ supabase, actor, date, defaultDate }: 
     const report = hasReport ? <div className="shift-report-summary"><h3>Amount deducted</h3>{reportLines.filter((line) => line.report_id === reports.find((item) => item.shift_id === shift.id)?.id).map((line) => <div className="shift-balance-row" key={line.id}><span>{line.label}</span><strong>{formatAmount(reportCorrections.find((correction) => correction.line_id === line.id)?.corrected_amount ?? line.amount)}</strong></div>)}</div> : null;
     const money = <div className="guided-form"><div className="shift-transfer-list"><h3>Transfers sent to you</h3>{transfers}</div>{report}{!hasReport && <p className="tiny">No shift report submitted yet.</p>}</div>;
     const closing = shift.status === "open" && hasReport
-      ? <ConfirmForm action={closeDeviceShift} message="Submit your closing balances to the admin?" className="guided-form"><input type="hidden" name="shift_id" value={shift.id} /><input type="hidden" name="return_to" value={returnTo} /><p className="tiny">Add closing balances to finish this earlier report.</p>{closingTypes.map((type) => <div key={type.id}><input type="hidden" name="type_id" value={type.id} /><Field label={`${type.name} closing`} name="line_amount" required placeholder="0.00" /></div>)}<button className="btn" disabled={!closingTypes.length}>Submit shift</button></ConfirmForm>
+      ? <ConfirmForm action={closeDeviceShift} message="Submit your closing balances to the admin?" className="guided-form"><input type="hidden" name="shift_id" value={shift.id} /><input type="hidden" name="return_to" value={returnTo} /><p className="tiny">Add closing balances to finish this earlier report.</p>{closingTypes.map((type) => <div key={type.id}><input type="hidden" name="type_id" value={type.id} /><Field label={`${type.name} closing`} name="line_amount" required placeholder="0" /></div>)}<SubmitButton pendingLabel="Submitting shift…" disabled={!closingTypes.length}>Submit shift</SubmitButton></ConfirmForm>
       : shift.status === "closing_review" || shift.status === "closed"
         ? <>{savedBalances.filter((entry) => entry.shift_id === shift.id).map((entry) => <div className="shift-balance-row" key={entry.balance_type_id}><span>{types.find((type) => type.id === entry.balance_type_id)?.name ?? "Balance"}</span><strong>{entry.actual_closing === null ? "-" : formatAmount(entry.actual_closing)}</strong></div>)}<p className="tiny">{shift.status === "closed" ? "Reviewed by admin." : "Waiting for admin review."}</p></>
         : <p className="tiny">{shift.status === "handover_review" ? "Waiting for admin review." : "Save opening balances, then enter money received and closing balances."}</p>;
@@ -117,7 +118,7 @@ export async function CashierShiftsView({ supabase, actor, date, defaultDate }: 
   }) : !availableAssignments.length && <Card title="Your shifts"><Empty text={date ? `No device shift found for ${date}. Choose another date or ask your admin to check the assignment.` : "No device shifts assigned to you yet. Ask your admin to assign one in Shifts."} /></Card>}
     {availableAssignments.map((assignment) => <Card key={assignment.id} title={`${devices.find((device) => device.id === assignment.device_id)?.name ?? "Device"} · ${assignment.period} shift`}>
       <p className="tiny">No {assignment.period} record exists for {selectedDate}. Start one only if you worked that shift.</p>
-      <form action={prepareDeviceShift}><input type="hidden" name="assignment_id" value={assignment.id} /><input type="hidden" name="business_date" value={selectedDate} /><input type="hidden" name="return_to" value={`/dashboard?tab=shifts&date=${selectedDate}`} /><button className="btn">Start {assignment.period} shift for {selectedDate}</button></form>
+      <form action={prepareDeviceShift}><input type="hidden" name="assignment_id" value={assignment.id} /><input type="hidden" name="business_date" value={selectedDate} /><input type="hidden" name="return_to" value={`/dashboard?tab=shifts&date=${selectedDate}`} /><SubmitButton pendingLabel="Starting shift…">Start {assignment.period} shift for {selectedDate}</SubmitButton></form>
     </Card>)}
   </div>;
 }

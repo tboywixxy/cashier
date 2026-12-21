@@ -1,4 +1,5 @@
 import { Badge, Field } from "@/components/ui";
+import { SubmitButton } from "@/components/submit-button";
 import { updateAdminProfile } from "@/app/actions";
 import type { Actor } from "@/lib/auth";
 import { displayTime } from "@/lib/format";
@@ -65,7 +66,7 @@ export async function ProfileView({
           <form action={updateAdminProfile} className="profile-edit-form">
             <h4>Edit your profile</h4>
             <Field label="Full name" name="full_name" defaultValue={actor.full_name} required />
-            <button type="submit" className="btn">Save name</button>
+            <SubmitButton pendingLabel="Saving…">Save name</SubmitButton>
           </form>
         )}
       </section>

@@ -58,7 +58,7 @@ export function ExportLinks() {
       <p className="tiny">These exports contain all records, including transfers excluded from reconciliation. Export reconciliation exclusion events alongside transfer records to identify exclusions.</p>
       <div className="inline">
         {tables.map(({ id: table, label }) => (
-          <button className="btn secondary small" type="button" key={table} disabled={busy !== null} onClick={() => download(table)}>
+          <button className="btn secondary small" type="button" key={table} disabled={busy !== null} aria-busy={busy === table} onClick={() => download(table)}>
             {busy === table && <span className="button-spinner" aria-hidden="true" />}
             {busy === table ? "Preparing…" : `${label} (CSV)`}
           </button>

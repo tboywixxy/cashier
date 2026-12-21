@@ -1,3 +1,24 @@
+export type ShiftPeriod = "morning" | "night";
+
+/** Morning shift: 8:00 AM – 5:00 PM; Night shift: 5:00 PM – 8:00 AM next morning. */
+export function currentShiftPeriod(timezone: string, now = new Date()): ShiftPeriod {
+  const hourPart = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hour: "2-digit",
+    hourCycle: "h23",
+  })
+    .formatToParts(now)
+    .find((item) => item.type === "hour")?.value;
+  const hour = Number(hourPart ?? "8");
+  return hour >= 8 && hour < 17 ? "morning" : "night";
+}
+
+export function shiftDisplayLabel(period?: string | null, withHours = false): string {
+  if (period === "morning") return withHours ? "Morning (8am–5pm)" : "Morning";
+  if (period === "night") return withHours ? "Night (5pm–8am)" : "Night";
+  return "—";
+}
+
 export function displayDate(value: string) {
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",

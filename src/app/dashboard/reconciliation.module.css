@@ -1,0 +1,24 @@
+.page { gap: 22px; }
+.sheet { min-width: 0; }
+.sheet h2 { margin: 0 0 10px; font-size: 17px; font-weight: 650; }
+.scroll { overflow-x: auto; border: 1px solid #dce3df; border-radius: 5px; }
+.scroll:focus-visible { outline: 2px solid #376bb6; outline-offset: 3px; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th, .table td { padding: 11px 12px; border-right: 1px solid #e1e6e3; border-bottom: 1px solid #e1e6e3; vertical-align: middle; text-align: left; }
+.table thead th { background: #eef3f0; color: #3c5147; font-size: 12px; font-weight: 650; }
+.table tbody th { font-weight: 550; min-width: 125px; }
+.table tbody tr:nth-child(even) { background: #fafcfb; }
+.table tbody tr:hover { background: #f2f6f4; }
+.table tr > :last-child { border-right: 0; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.table td.number { white-space: nowrap; }
+.table small { display: block; margin-top: 3px; color: #69756f; font-size: 11px; font-weight: 400; }
+.table .difference { color: #a12e2b; background: #fff0ef; font-weight: 650; }
+.table .issueNote { font-size: 11px; font-weight: 500; }
+.table .matched { color: #226046; }
+.table .amountMatched { color: #226046; font-weight: 650; }
+.table .amountDifference { color: #a12e2b; background: #fff0ef; font-weight: 650; }
+.table .missing, .table .review { color: #866018; background: #fff8e8; }
+.table .empty { padding: 22px 12px; text-align: center; color: #69756f; }
+.note { margin: 0; color: #69756f; font-size: 12px; line-height: 1.5; }

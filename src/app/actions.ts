@@ -73,6 +73,14 @@ function dashboardDestination(
     const tab = url.searchParams.get("tab");
     if (tab && ["allocations", "shifts", "submit", "reports", "balances", "funding", "allocate", "history", "companies", "create", "subscriptions"].includes(tab)) params.set("tab", tab);
     if (businessDate && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)) params.set("date", businessDate);
+    const device = url.searchParams.get("device");
+    const shift = url.searchParams.get("shift");
+    if (device && /^[0-9a-f-]{36}$/i.test(device)) params.set("device", device);
+    if (shift === "morning" || shift === "night") params.set("shift", shift);
+    for (const key of ["assignment", "record"]) {
+      const id = url.searchParams.get(key);
+      if (id && /^[0-9a-f-]{36}$/i.test(id)) params.set(key, id);
+    }
     return `${url.pathname}${params.size ? `?${params}` : ""}`;
   }
   if (url.pathname === "/dashboard/shifts") {
@@ -142,6 +150,19 @@ export async function updateAdminProfile(form: FormData) {
   }, "/dashboard/profile");
 }
 
+export async function changeOwnPassword(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const rawPassword = form.get("password");
+    const password = typeof rawPassword === "string" ? rawPassword : "";
+    if (password.length < 12 || password.length > 200 || !password.trim())
+      throw new InputError("Use a password between 12 and 200 characters.");
+    if (password !== form.get("confirm_password"))
+      throw new InputError("Passwords do not match.");
+    fail((await supabase.auth.updateUser({ password })).error);
+  }, "/dashboard/team?tab=members");
+}
+
 export async function createCompany(form: FormData) {
   await perform(async () => {
     const { actor } = await requireActor(["platform_admin"]);
@@ -149,11 +170,10 @@ export async function createCompany(form: FormData) {
     const contact = email(form.get("contact_email"));
     const firstAdminEmail = email(form.get("admin_email"));
     const firstAdminName = required(form.get("admin_name"), "Admin name", 120);
-    const starts = date(form.get("starts_on"));
-    const ends = date(form.get("ends_on"));
-    if (ends < starts)
-      throw new Error("End date must be on or after start date");
-    const redirectTo = getAuthRedirectUrl();
+    const rawPassword = form.get("admin_password");
+    const password = typeof rawPassword === "string" ? rawPassword : "";
+    if (password && (password.length < 12 || password.length > 200 || !password.trim()))
+      throw new InputError("Use a password between 12 and 200 characters.");
     const admin = createAdminClient();
     const { data: company, error } = await admin
       .from("companies")
@@ -161,31 +181,30 @@ export async function createCompany(form: FormData) {
         name,
         contact_email: contact,
         subscription_status: "active",
-        subscription_starts_on: starts,
-        subscription_ends_on: ends,
+        subscription_starts_on: null,
+        subscription_ends_on: null,
         internal_notes: optional(form.get("internal_notes"), 2000),
       })
       .select("id")
       .single();
     fail(error);
     if (!company) throw new Error("Company was not created");
-    const { data: invite, error: inviteError } =
-      await admin.auth.admin.inviteUserByEmail(firstAdminEmail, {
-        redirectTo,
-      });
-    if (inviteError || !invite.user) {
+    const { data: created, error: creationError } = await admin.auth.admin.createUser(
+      password ? { email: firstAdminEmail, password, email_confirm: true } : { email: firstAdminEmail, email_confirm: false, app_metadata: { password_setup_pending: true } },
+    );
+    if (creationError || !created.user) {
       await admin.from("companies").delete().eq("id", company.id);
-      throw inviteError ?? new Error("Invitation failed");
+      throw creationError ?? new Error("Admin account creation failed");
     }
     const { error: profileError } = await admin.from("profiles").insert({
-      id: invite.user.id,
+      id: created.user.id,
       company_id: company.id,
       full_name: firstAdminName,
       email: firstAdminEmail,
       role: "company_admin",
     });
     if (profileError) {
-      await admin.auth.admin.deleteUser(invite.user.id);
+      await admin.auth.admin.deleteUser(created.user.id);
       await admin.from("companies").delete().eq("id", company.id);
       throw profileError;
     }
@@ -196,7 +215,7 @@ export async function createCompany(form: FormData) {
           actor_id: actor.id,
           old_status: "trial",
           new_status: "active",
-          new_ends_on: ends,
+          new_ends_on: null,
           note: "Company created",
         })
       ).error,
@@ -208,7 +227,7 @@ export async function createCompany(form: FormData) {
       subject_id: company.id,
       details: { name, actor_name: actor.full_name },
     });
-    for (const typeName of ["MTN", "Naira", "Voda", "Moniepoint"])
+    for (const typeName of ["MTN", "Naira", "Voda"])
       await admin
         .from("balance_types")
         .insert({ company_id: company.id, name: typeName });
@@ -238,9 +257,14 @@ export async function inviteStaff(form: FormData) {
     const role = required(form.get("role"), "Role", 20);
     if (!["company_admin", "confirmer", "cashier"].includes(role))
       throw new Error("Invalid staff role");
+    const shiftSlots = role === "cashier" ? selectedShiftSlots(form) : [];
+    const confirmerPeriods = role === "confirmer" ? selectedConfirmerPeriods(form) : [];
     const staffEmail = email(form.get("email"));
     const name = required(form.get("full_name"), "Name", 120);
-    const redirectTo = getAuthRedirectUrl();
+    const rawPassword = form.get("password");
+    const password = typeof rawPassword === "string" ? rawPassword : "";
+    if (password && (password.length < 12 || password.length > 200 || !password.trim()))
+      throw new InputError("Use a password between 12 and 200 characters.");
     const admin = createAdminClient();
     const deletion = await getDeletionState(supabase);
     let existingQuery = admin.from("profiles").select("id").eq("company_id", actor.company_id).eq("email", staffEmail);
@@ -250,12 +274,11 @@ export async function inviteStaff(form: FormData) {
     if (existing) throw new InputError("This person is already on your team.");
     const { error: historyError } = await admin.from("audit_events").select("affected_actor_id").limit(1);
     if (historyError) throw new InputError("Team setup is incomplete. Ask the project owner to apply the activity database update.");
-    const { data, error } = await admin.auth.admin.inviteUserByEmail(
-      staffEmail,
-      { redirectTo },
+    const { data, error } = await admin.auth.admin.createUser(
+      password ? { email: staffEmail, password, email_confirm: true } : { email: staffEmail, email_confirm: false, app_metadata: { password_setup_pending: true } },
     );
     fail(error);
-    if (!data.user) throw new Error("Invitation failed");
+    if (!data.user) throw new Error("Staff account creation failed");
     const { error: profileError } = await admin.from("profiles").insert({
       id: data.user.id,
       company_id: actor.company_id,
@@ -267,15 +290,24 @@ export async function inviteStaff(form: FormData) {
       await admin.auth.admin.deleteUser(data.user.id);
       throw profileError;
     }
+    if (shiftSlots.length || confirmerPeriods.length) {
+      const { error: assignmentError } = role === "cashier"
+        ? await supabase.rpc("set_cashier_shift_assignments", { p_cashier: data.user.id, p_slots: shiftSlots })
+        : await supabase.rpc("set_confirmer_shift_assignments", { p_confirmer: data.user.id, p_periods: confirmerPeriods });
+      if (assignmentError) {
+        await admin.auth.admin.deleteUser(data.user.id);
+        throw assignmentError;
+      }
+    }
     const { error: auditError } = await admin.from("audit_events").insert({
       company_id: actor.company_id,
       actor_id: actor.id,
       affected_actor_id: data.user.id,
-      action: "staff.invited",
+      action: "staff.added",
       subject_id: data.user.id,
       details: { role, email: staffEmail, affected_name: name, actor_name: actor.full_name },
     });
-    if (auditError) console.error("Staff invitation activity could not be recorded", auditError);
+    if (auditError) console.error("Staff creation activity could not be recorded", auditError);
   }, "/dashboard/team?tab=invite");
 }
 
@@ -350,6 +382,45 @@ export async function createTestInviteLink(
   }
 }
 
+export async function setInitialStaffPassword(form: FormData) {
+  await perform(async () => {
+    const { actor, supabase } = await requireActor(["company_admin", "platform_admin"]);
+    const companyId = actor.role === "platform_admin" ? uuid(form.get("company_id"), "company") : actor.company_id;
+    if (!companyId) throw new InputError("Your company is unavailable.");
+    const staffId = uuid(form.get("staff_id"), "staff");
+    if (staffId === actor.id) throw new InputError("Use your profile to change your own password.");
+    const rawPassword = form.get("password");
+    const password = typeof rawPassword === "string" ? rawPassword : "";
+    if (password.length < 12 || password.length > 200 || !password.trim())
+      throw new InputError("Use a password between 12 and 200 characters.");
+    const deletion = await getDeletionState(supabase);
+    if (deletion?.companies.some((item) => item.id === companyId) || deletion?.staff.some((item) => item.id === staffId))
+      throw new InputError("This account is being deleted.");
+    const admin = createAdminClient();
+    const { data: staff, error: staffError } = await admin.from("profiles")
+      .select("id,company_id,role,full_name,active").eq("id", staffId).eq("company_id", companyId).maybeSingle();
+    fail(staffError);
+    if (!staff || !staff.active || !["company_admin", "cashier", "confirmer"].includes(staff.role) || (actor.role === "platform_admin" && staff.role !== "company_admin"))
+      throw new InputError("Choose an active member of your team.");
+    const { data, error: lookupError } = await admin.auth.admin.getUserById(staffId);
+    fail(lookupError);
+    const pendingInvite = data.user && !data.user.email_confirmed_at && !data.user.last_sign_in_at && Boolean(data.user.invited_at);
+    if (!data.user || (data.user.app_metadata?.password_setup_pending !== true && !pendingInvite))
+      throw new InputError("This member does not have an initial password waiting to be set.");
+    const { error } = await admin.auth.admin.updateUserById(staffId, {
+      password, email_confirm: true,
+      app_metadata: { ...data.user.app_metadata, password_setup_pending: false },
+    });
+    fail(error);
+    const { error: auditError } = await admin.from("audit_events").insert({
+      company_id: companyId, actor_id: actor.id, affected_actor_id: staffId,
+      action: "staff.initial_password_set", subject_id: staffId,
+      details: { actor_name: actor.full_name, affected_name: staff.full_name },
+    });
+    if (auditError) console.error("Staff password setup activity could not be recorded", auditError);
+  }, dashboardDestination(form.get("return_to"), "/dashboard/team?tab=members"));
+}
+
 export async function toggleStaff(form: FormData) {
   await perform(async () => {
     const { actor } = await requireActor(["company_admin"]);
@@ -416,6 +487,29 @@ export async function toggleBalanceType(form: FormData) {
     );
   }, "/dashboard/settings?tab=types");
 }
+export async function deleteBalanceType(form: FormData) {
+  await perform(async () => {
+    const { actor } = await requireActor(["company_admin"]);
+    const typeId = uuid(form.get("type_id"), "balance type");
+    const admin = createAdminClient();
+    const { data: balanceType, error: readError } = await admin.from("balance_types")
+      .select("id,name").eq("id", typeId).eq("company_id", actor.company_id).maybeSingle();
+    fail(readError);
+    if (!balanceType) throw new InputError("This balance type was not found. Refresh the page.");
+    const { data: deleted, error: deletionError } = await admin.from("balance_types")
+      .delete().eq("id", typeId).eq("company_id", actor.company_id).select("id");
+    if (deletionError?.code === "23503")
+      throw new InputError("This balance type has saved records and cannot be deleted. Disable it instead.");
+    fail(deletionError);
+    if (!deleted?.length) throw new InputError("This balance type was already deleted. Refresh the page.");
+    const { error: auditError } = await admin.from("audit_events").insert({
+      company_id: actor.company_id, actor_id: actor.id, affected_actor_id: actor.id,
+      action: "balance_type.deleted", subject_id: typeId,
+      details: { name: balanceType.name, actor_name: actor.full_name },
+    });
+    if (auditError) console.error("Balance type deletion activity could not be recorded", auditError);
+  }, "/dashboard/settings?tab=types");
+}
 export async function setTimezone(form: FormData) {
   await perform(async () => {
     const { supabase } = await requireActor(["company_admin"]);
@@ -465,33 +559,45 @@ export async function uploadCompanyLogo(form: FormData) {
   }, "/dashboard/settings?tab=image");
 }
 
-function sentLocal(value: FormDataEntryValue | null) {
-  const text = required(value, "Date and time", 16);
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text)) throw new Error("Invalid date and time");
-  return text;
-}
 export async function recordFunding(form: FormData) {
-  await perform(
-    async () => {
-      const { supabase, actor } = await requireActor(["company_admin"]);
-      fail(
-        (
-          await supabase.from("fundings").insert({
-            company_id: actor.company_id,
-            confirmer_id: uuid(form.get("confirmer_id"), "confirmer"),
-            balance_type_id: uuid(form.get("balance_type_id"), "balance type"),
-            business_date: date(form.get("business_date")),
-            sent_local: sentLocal(form.get("sent_local")),
-            amount: amount(form.get("amount")),
-            reference: optional(form.get("reference"), 100),
-            notes: optional(form.get("notes")),
-            created_by: actor.id,
-          })
-        ).error,
-      );
-    },
-    dashboardDestination(form.get("return_to"), "/dashboard/operations"),
-  );
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const rawPeriod = optional(form.get("period"), 20) || "morning";
+    if (!["morning", "night"].includes(rawPeriod)) throw new InputError("Choose Morning or Night shift.");
+    fail((await supabase.rpc("record_simple_funding", {
+      p_request: uuid(form.get("request_id"), "submission"),
+      p_confirmer: uuid(form.get("confirmer_id"), "confirmer"),
+      p_date: date(form.get("business_date")),
+      p_type: uuid(form.get("balance_type_id"), "balance type"),
+      p_amount: amount(form.get("amount")),
+      p_before: null,
+      p_after: null,
+      p_period: rawPeriod,
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=send"), form.get("request_id"));
+}
+export async function recordFundingBatch(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const period = required(form.get("period"), "Shift", 10);
+    if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    const rows: { confirmer_id: string; balance_type_id: string; amount: string }[] = [];
+    for (const [name, value] of form.entries()) {
+      if (!name.startsWith("amount:")) continue;
+      const [, confirmerId, typeId, extra] = name.split(":");
+      if (!confirmerId || !typeId || extra) throw new InputError("Invalid table entry.");
+      if (typeof value !== "string" || !value.trim() || /^0(?:\.0{1,2})?$/.test(value.trim())) continue;
+      rows.push({ confirmer_id: uuid(confirmerId, "confirmer"), balance_type_id: uuid(typeId, "money type"), amount: amount(value) });
+    }
+    if (!rows.length) throw new InputError("Enter at least one amount in the table.");
+    if (rows.length > 200) throw new InputError("Too many amounts in one submission.");
+    fail((await supabase.rpc("record_simple_funding_batch", {
+      p_request: uuid(form.get("request_id"), "submission"),
+      p_date: date(form.get("business_date")),
+      p_period: period,
+      p_rows: rows,
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"), form.get("request_id"));
 }
 export async function recordReceipt(form: FormData) {
   await perform(async () => {
@@ -515,17 +621,37 @@ export async function recordReceipt(form: FormData) {
 export async function recordAllocation(form: FormData) {
   await perform(async () => {
     const { supabase } = await requireActor(["confirmer"]);
-    fail((await supabase.rpc("record_assigned_allocation_v2", {
+    fail((await supabase.rpc("record_simple_allocation", {
       p_request: uuid(form.get("request_id"), "submission"),
       p_assignment: uuid(form.get("device_shift_assignment_id"), "shift assignment"),
       p_date: date(form.get("business_date")),
-      p_sent_local: sentLocal(form.get("sent_local")),
       p_type: uuid(form.get("balance_type_id"), "balance type"),
       p_amount: amount(form.get("amount")),
-      p_reference: optional(form.get("reference"), 100),
-      p_notes: optional(form.get("notes")),
+      p_before: null,
+      p_after: null,
     })).error);
   }, dashboardDestination(form.get("return_to"), "/dashboard?tab=allocate"), form.get("request_id"));
+}
+export async function correctOwnAllocation(form: FormData) {
+  await perform(async () => {
+    const { supabase, actor } = await requireActor(["confirmer"]);
+    const targetId = uuid(form.get("allocation_id"), "allocation");
+    const { data: entry, error } = await supabase.from("allocations_app")
+      .select("id,company_id,created_by,business_date")
+      .eq("id", targetId).maybeSingle();
+    fail(error);
+    if (!entry || entry.company_id !== actor.company_id || entry.created_by !== actor.id || entry.business_date !== date(form.get("business_date"))) {
+      throw new InputError("This sent amount cannot be edited.");
+    }
+    fail((await supabase.from("corrections").insert({
+      company_id: actor.company_id,
+      target_kind: "allocation",
+      target_id: targetId,
+      corrected_amount: amount(form.get("amount")),
+      reason: required(form.get("reason"), "Reason", 500),
+      author_id: actor.id,
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
 }
 export async function acknowledge(form: FormData) {
   await perform(async () => {
@@ -673,6 +799,68 @@ export async function assignDeviceShift(form: FormData) {
   }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=shifts"));
 }
 
+function selectedShiftSlots(form: FormData) {
+  const slots = form.getAll("slot").map(value => {
+    if (typeof value !== "string") throw new InputError("Invalid device shift.");
+    const [device, period, extra] = value.split(":");
+    if (extra || !["morning", "night"].includes(period)) throw new InputError("Invalid device shift.");
+    return { device_id: uuid(device, "device"), period };
+  });
+  if (new Set(slots.map(slot => `${slot.device_id}:${slot.period}`)).size !== slots.length)
+    throw new InputError("A device shift was selected more than once.");
+  return slots;
+}
+
+function selectedConfirmerPeriods(form: FormData) {
+  const periods = form.getAll("confirmer_period");
+  if (!periods.length || periods.some(value => value !== "morning" && value !== "night") || new Set(periods).size !== periods.length)
+    throw new InputError("Choose Morning, Night, or both for the confirmer.");
+  return periods as string[];
+}
+
+export async function saveCashierShiftAssignments(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const cashierId = uuid(form.get("cashier_id"), "cashier");
+    fail((await supabase.rpc("set_cashier_shift_assignments", { p_cashier: cashierId, p_slots: selectedShiftSlots(form) })).error);
+  }, "/dashboard/team?tab=members");
+}
+
+export async function saveConfirmerShiftAssignments(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    fail((await supabase.rpc("set_confirmer_shift_assignments", {
+      p_confirmer: uuid(form.get("confirmer_id"), "confirmer"),
+      p_periods: selectedConfirmerPeriods(form),
+    })).error);
+  }, "/dashboard/team?tab=members");
+}
+
+export async function saveReportedShiftBalances(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["confirmer", "cashier"]);
+    const period = required(form.get("period"), "Shift", 10);
+    if (period !== "morning" && period !== "night") throw new InputError("Choose a valid shift.");
+    const typeIds = form.getAll("balance_type_id").map(value => uuid(value, "balance type"));
+    if (new Set(typeIds).size !== typeIds.length) throw new InputError("A balance type was entered more than once.");
+    const lines = typeIds.map(id => {
+      const opening = optional(form.get(`opening_${id}`), 24);
+      const closing = optional(form.get(`closing_${id}`), 24);
+      return {
+        balance_type_id: id,
+        opening_amount: opening ? amount(opening, true) : null,
+        closing_amount: closing ? amount(closing, true) : null,
+      };
+    });
+    const deviceValue = form.get("device_id");
+    fail((await supabase.rpc("save_reported_shift_balances", {
+      p_date: date(form.get("business_date")), p_period: period,
+      p_device: deviceValue ? uuid(deviceValue, "device") : null,
+      p_lines: lines,
+    })).error);
+  }, dashboardDestination(form.get("return_to")));
+}
+
 export async function prepareDeviceShift(form: FormData) {
   await perform(async () => {
     const { supabase } = await requireActor(["cashier"]);
@@ -690,6 +878,51 @@ function deviceBalanceLines(form: FormData) {
   if (!ids.length || ids.length !== values.length || new Set(ids).size !== ids.length) throw new Error("Missing report amounts");
   return ids.map((balance_type_id, index) => ({ balance_type_id, amount: amount(values[index], true), reason: optional(reasons[index] ?? null, 500) }));
 }
+export async function startSimpleCashierShift(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["cashier"]);
+    fail((await supabase.rpc("start_cashier_shift_without_opening", {
+      p_assignment: uuid(form.get("assignment_id"), "shift assignment"),
+      p_date: date(form.get("business_date")),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
+export async function recordCashierWallet(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["cashier"]);
+    fail((await supabase.rpc("record_cashier_wallet", {
+      p_shift: uuid(form.get("shift_id"), "shift"), p_type: uuid(form.get("balance_type_id"), "balance type"),
+      p_amount: amount(form.get("amount"), true),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
+export async function recordStaffDailyMoney(form: FormData) {
+  await perform(async () => {
+    const { supabase, actor } = await requireActor(["cashier", "confirmer"]);
+    const rawPeriod = optional(form.get("period"), 20) || "morning";
+    if (actor.role === "confirmer" && !["morning", "night"].includes(rawPeriod)) {
+      throw new InputError("Choose Morning or Night shift.");
+    }
+    fail((await supabase.rpc("record_staff_daily_money", {
+      p_date: date(form.get("business_date")),
+      p_shift: actor.role === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
+      p_type: uuid(form.get("balance_type_id"), "balance type"),
+      p_received: amount(form.get("received"), true),
+      p_remaining: amount(form.get("remaining"), true),
+      p_period: rawPeriod,
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
+export async function finishSimpleCashierShift(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["cashier"]);
+    fail((await supabase.rpc("finish_simple_cashier_shift", { p_shift: uuid(form.get("shift_id"), "shift") })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
 export async function openDeviceShift(form: FormData) {
   await perform(async () => {
     const { supabase } = await requireActor(["cashier"]);
@@ -763,12 +996,6 @@ export async function correctDeviceReportLine(form: FormData) {
   }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=shifts"));
 }
 
-export async function setInitialBalance(form: FormData) {
-  await perform(async () => {
-    const { supabase } = await requireActor(["confirmer"]);
-    fail((await supabase.rpc("set_confirmer_initial_balance", { p_type: uuid(form.get("balance_type_id"), "balance type"), p_amount: amount(form.get("amount"), true) })).error);
-  }, "/dashboard?tab=balances");
-}
 export async function answerTransfer(form: FormData) {
   await perform(async () => {
     const { supabase } = await requireActor(["confirmer", "cashier"]);
@@ -793,9 +1020,3 @@ export async function resolveAllocationProblem(form: FormData) {
   }, dashboardDestination(form.get("return_to"), "/dashboard?tab=history"));
 }
 
-export async function correctInitialBalance(form: FormData) {
-  await perform(async () => {
-    const { supabase } = await requireActor(["company_admin"]);
-    fail((await supabase.rpc("correct_confirmer_initial", { p_initial: uuid(form.get("initial_id"), "initial balance"), p_amount: amount(form.get("amount"), true), p_reason: required(form.get("reason"), "Reason", 500) })).error);
-  }, dashboardDestination(form.get("return_to"), "/dashboard/operations?tab=balances"));
-}

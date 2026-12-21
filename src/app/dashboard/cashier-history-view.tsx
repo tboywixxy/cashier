@@ -4,12 +4,13 @@ import { closeDeviceShift } from "@/app/actions";
 import { DeviceShiftOpening } from "@/components/device-shift-opening";
 import { ShiftReportForm, type BalanceLine } from "@/components/shift-report-form";
 import { ConfirmForm } from "@/components/confirm-form";
+import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Empty, Field } from "@/components/ui";
 import { formatAmount } from "@/lib/amount-format";
 import { displayDate } from "@/lib/format";
 import { cents } from "@/lib/money.mjs";
 import { formatSignedCents } from "@/lib/reconciliation.mjs";
-import { transferEvents, transferState } from "@/lib/transfer-state";
+import { transferEvents, transferState, isCreditedTransfer } from "@/lib/transfer-state";
 import type { Actor } from "@/lib/auth";
 import type { createClient } from "@/lib/supabase/server";
 
@@ -69,7 +70,7 @@ export async function CashierHistoryView({ supabase, actor, date, record }: { su
     const reportCorrections = (reportCorrectionResult.data ?? []) as { line_id: string; corrected_amount: string }[];
     const events = await transferEvents(supabase, [], allocations.map((item) => item.id));
     const allocationStatus = (item: { id: string }) => { const legacy = acknowledgements.find((ack) => ack.allocation_id === item.id); return legacy ? legacy.status === "received" ? "Confirmed" : "Problem reported" : transferState(events.events, events.reviews, "allocation", item.id).status; };
-    const reportBalances: BalanceLine[] = balances.map((balance) => ({ id: balance.balance_type_id, name: types.find((type) => type.id === balance.balance_type_id)?.name ?? "Balance", opening: balance.opening_amount, transferred: formatSignedCents(allocations.filter((item) => item.balance_type_id === balance.balance_type_id && allocationStatus(item) === "Confirmed").reduce((total, item) => total + cents(corrections.find((correction) => correction.target_id === item.id)?.corrected_amount ?? item.amount), BigInt(0))).replaceAll(",", "") }));
+    const reportBalances: BalanceLine[] = balances.map((balance) => ({ id: balance.balance_type_id, name: types.find((type) => type.id === balance.balance_type_id)?.name ?? "Balance", opening: balance.opening_amount, transferred: formatSignedCents(allocations.filter((item) => item.balance_type_id === balance.balance_type_id && isCreditedTransfer(allocationStatus(item))).reduce((total, item) => total + cents(corrections.find((correction) => correction.target_id === item.id)?.corrected_amount ?? item.amount), BigInt(0))).replaceAll(",", "") }));
     const returnTo = detailUrl(selected);
     detail = <Card title={`${devices.find((device) => device.id === selected.device_id)?.name ?? "Device"} · ${displayDate(selected.business_date)} · ${selected.period === "morning" ? "Morning" : "Night"}`} action={<Badge tone="neutral">{labels[selected.status] ?? selected.status}</Badge>}>
 
@@ -81,7 +82,7 @@ export async function CashierHistoryView({ supabase, actor, date, record }: { su
       </div>
       {selected.status === "assigned" && <div className="cashier-detail-action"><h3>Enter opening balances</h3><DeviceShiftOpening shiftId={selected.id} types={types.filter((type) => type.active)} previous={prior} returnTo={returnTo} /></div>}
       {selected.status === "open" && !report && <div className="cashier-detail-action"><ShiftReportForm shiftId={selected.id} lines={reportBalances} returnTo={returnTo} /></div>}
-      {selected.status === "open" && report && <ConfirmForm action={closeDeviceShift} message="Submit closing balances for review?" className="cashier-close-form"><input type="hidden" name="shift_id" value={selected.id} /><input type="hidden" name="return_to" value={returnTo} /><h3>Finish closing balances</h3><div className="shift-entry-grid">{reportBalances.map((line) => <div key={line.id}><input type="hidden" name="type_id" value={line.id} /><Field label={`${line.name} closing balance`} name="line_amount" required /></div>)}</div><button className="btn">Submit closing for review</button></ConfirmForm>}
+      {selected.status === "open" && report && <ConfirmForm action={closeDeviceShift} message="Submit closing balances for review?" className="cashier-close-form"><input type="hidden" name="shift_id" value={selected.id} /><input type="hidden" name="return_to" value={returnTo} /><h3>Finish closing balances</h3><div className="shift-entry-grid">{reportBalances.map((line) => <div key={line.id}><input type="hidden" name="type_id" value={line.id} /><Field label={`${line.name} closing balance`} name="line_amount" required /></div>)}</div><SubmitButton pendingLabel="Submitting closing…">Submit closing for review</SubmitButton></ConfirmForm>}
     </Card>;
   }
 

@@ -33,7 +33,6 @@ export function FormSubmissionFeedback() {
     function onSubmit(event: SubmitEvent) {
       const form = event.target;
       if (!(form instanceof HTMLFormElement) || form.hasAttribute("data-managed-submit")) return;
-      if (form.method.toLowerCase() === "get") return;
       if (pending.has(form)) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -41,6 +40,10 @@ export function FormSubmissionFeedback() {
       }
       if (form.hasAttribute("data-confirm-form") && form.dataset.confirmed !== "true") return;
       if (validationTimer) window.clearTimeout(validationTimer);
+
+      const actionAttr = form.getAttribute("action") ?? "";
+      const isServerAction = actionAttr.startsWith("javascript:") || form.enctype === "multipart/form-data";
+      const isGetNavigation = form.method.toLowerCase() === "get" && !isServerAction;
 
       const buttons = Array.from(form.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button:not([type='button']):not([type='reset']), input[type='submit']"));
       const buttonStates = buttons.map((element) => ({ element, previousAriaDisabled: element.getAttribute("aria-disabled") }));
@@ -52,13 +55,21 @@ export function FormSubmissionFeedback() {
       }
       const label = activeButton?.textContent?.trim() || activeButton?.getAttribute("aria-label") || "request";
       const timer = window.setTimeout(() => {
-        setStatus({ message: "Saving is taking longer than usual. Please wait for the result.", stalled: false });
-      }, 45_000);
+        if (isGetNavigation) {
+          clearPending();
+        } else {
+          setStatus({ message: "Saving is taking longer than usual. Please wait for the result.", stalled: false });
+        }
+      }, isGetNavigation ? 15_000 : 45_000);
       pending.set(form, { buttons: buttonStates, timer });
       form.setAttribute("aria-busy", "true");
       for (const button of buttons) button.setAttribute("aria-disabled", "true");
-      if (activeButton) activeButton.dataset.submitting = "true";
-      setStatus({ message: `${label} in progress…`, stalled: false });
+      if (activeButton && !activeButton.hasAttribute("data-submit-button")) {
+        activeButton.dataset.submitting = "true";
+      }
+      if (!isGetNavigation) {
+        setStatus({ message: `${label} in progress…`, stalled: false });
+      }
     }
 
     function onInvalid(event: Event) {

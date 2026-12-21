@@ -3,6 +3,7 @@ import Link from "next/link";
 import { DashboardTabs } from "@/components/dashboard-tabs";
 import { createDevice, correctDeviceReportLine } from "@/app/actions";
 import { DeviceShiftAssignment } from "@/components/device-shift-assignment";
+import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Empty, Field } from "@/components/ui";
 import { ConfirmForm } from "@/components/confirm-form";
 import { businessToday, displayTime } from "@/lib/format";
@@ -12,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { formatAmount } from "@/lib/amount-format";
 import { cents } from "@/lib/money.mjs";
 import { calculatedClosing, formatSignedCents } from "@/lib/reconciliation.mjs";
-import { transferEvents, transferState } from "@/lib/transfer-state";
+import { transferEvents, transferState, isCreditedTransfer } from "@/lib/transfer-state";
 import { ShiftReviewForm, type ShiftReviewRow } from "@/components/shift-review-form";
 import { reviewBlockReason } from "@/lib/shift-review-readiness.mjs";
 
@@ -117,7 +118,7 @@ export async function ShiftsView({ supabase, actor, company, date, shift, device
     const received = allocations.filter((entry) => {
       if (entry.device_shift_id !== shiftId || entry.balance_type_id !== balance.balance_type_id) return false;
       const acknowledgement = acknowledgements.find((ack) => ack.allocation_id === entry.id);
-      return acknowledgement ? acknowledgement.status === "received" : transferState(transferData.events, transferData.reviews, "allocation", entry.id).status === "Confirmed";
+      return acknowledgement ? acknowledgement.status === "received" : isCreditedTransfer(transferState(transferData.events, transferData.reviews, "allocation", entry.id).status);
     }).map(effective);
     const receivedTotal = received.reduce((sum, amount) => sum + cents(amount), BigInt(0));
     const expected = reported === null ? null : calculatedClosing(balance.opening_amount, received, [reported]);
@@ -163,7 +164,7 @@ export async function ShiftsView({ supabase, actor, company, date, shift, device
         <h3>{line.label} · {formatAmount(reportCorrections.find(correction => correction.line_id === line.id)?.corrected_amount ?? line.amount)}</h3>
         <details><summary>Correction and history</summary>{reportCorrections.filter((correction) => correction.line_id === line.id).map((correction) => <p className="tiny" key={correction.created_at}>{formatAmount(correction.corrected_amount)} - {correction.reason} - {staff.find((person) => person.id === correction.author_id)?.full_name ?? "Admin"} - {displayTime(correction.created_at, company.timezone)}</p>)}
       {shift?.status === "closed" && <p className="form-warning">Correcting a reviewed report reopens the shift for review. The prior approval is kept in activity history.</p>}
-      <ConfirmForm action={correctDeviceReportLine} message={shift?.status === "closed" ? "Record this correction and reopen the shift for review?" : "Record this correction?"} className="inline"><input type="hidden" name="return_to" value={returnTo} /><input type="hidden" name="line_id" value={line.id} /><Field label="Correct amount" name="amount" required /><Field label="Reason" name="reason" required /><button className="btn secondary small">Save correction</button></ConfirmForm></details></section>)}</RecordButton></td></RecordRow>; })}</tbody></table></div></Card>}</>;
+      <ConfirmForm action={correctDeviceReportLine} message={shift?.status === "closed" ? "Record this correction and reopen the shift for review?" : "Record this correction?"} className="inline"><input type="hidden" name="return_to" value={returnTo} /><input type="hidden" name="line_id" value={line.id} /><Field label="Correct amount" name="amount" required /><Field label="Reason" name="reason" required /><SubmitButton className="btn secondary small" pendingLabel="Saving…">Save correction</SubmitButton></ConfirmForm></details></section>)}</RecordButton></td></RecordRow>; })}</tbody></table></div></Card>}</>;
 
   const drawerReports = reports.map((report) => {
     const reportShift = shifts.find((item) => item.id === report.shift_id);
@@ -174,7 +175,7 @@ export async function ShiftsView({ supabase, actor, company, date, shift, device
         <details><summary>Correction and history</summary>
           {reportCorrections.filter((correction) => correction.line_id === line.id).map((correction) => <p className="tiny" key={correction.created_at}>{formatAmount(correction.corrected_amount)} - {correction.reason} - {staff.find((person) => person.id === correction.author_id)?.full_name ?? "Admin"} - {displayTime(correction.created_at, company.timezone)}</p>)}
           {reportShift?.status === "closed" && <p className="form-warning">Correcting a reviewed report reopens the shift for review. The prior approval is kept in activity history.</p>}
-          <ConfirmForm action={correctDeviceReportLine} message={reportShift?.status === "closed" ? "Record this correction and reopen the shift for review?" : "Record this correction?"} className="inline"><input type="hidden" name="return_to" value={returnTo} /><input type="hidden" name="line_id" value={line.id} /><Field label="Correct amount" name="amount" required /><Field label="Reason" name="reason" required /><button className="btn secondary small">Save correction</button></ConfirmForm>
+          <ConfirmForm action={correctDeviceReportLine} message={reportShift?.status === "closed" ? "Record this correction and reopen the shift for review?" : "Record this correction?"} className="inline"><input type="hidden" name="return_to" value={returnTo} /><input type="hidden" name="line_id" value={line.id} /><Field label="Correct amount" name="amount" required /><Field label="Reason" name="reason" required /><SubmitButton className="btn secondary small" pendingLabel="Saving…">Save correction</SubmitButton></ConfirmForm>
         </details>
       </section>)}
     </Card>;
@@ -185,7 +186,7 @@ export async function ShiftsView({ supabase, actor, company, date, shift, device
     {!selectedDevice ? <>
       <div className="span12 shift-device-grid">{devices.map((item) => <Link className="shift-device-card" href={`/dashboard/shifts?device=${item.id}`} key={item.id}><span className="shift-device-icon" aria-hidden="true">▣</span><strong>{item.name}</strong><Badge tone={item.active ? "good" : "warn"}>{item.active ? "Active" : "Inactive"}</Badge><span>View shifts →</span></Link>)}</div>
       {!devices.length && <Card title="Devices"><Empty text="No devices added yet." /></Card>}
-      <Card title="Add device"><form action={createDevice} className="device-add-form"><input type="hidden" name="return_to" value="/dashboard/shifts" /><label htmlFor="new-device-name">Device name</label><span className="date-action"><input id="new-device-name" name="name" type="text" required placeholder="Device 1" /><button className="btn secondary">Add</button></span></form></Card>
+      <Card title="Add device"><form action={createDevice} className="device-add-form"><input type="hidden" name="return_to" value="/dashboard/shifts" /><label htmlFor="new-device-name">Device name</label><span className="date-action"><input id="new-device-name" name="name" type="text" required placeholder="Device 1" /><SubmitButton className="btn secondary" pendingLabel="Adding…">Add</SubmitButton></span></form></Card>
     </> : <>
       <div className="span12"><Link href="/dashboard/shifts">← All devices</Link><h2>{selectedDevice.name} <Badge tone={selectedDevice.active ? "good" : "warn"}>{selectedDevice.active ? "Active" : "Inactive"}</Badge></h2></div>
       <DashboardTabs label="Device shift sections" active={activeTab} items={[

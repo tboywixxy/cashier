@@ -89,7 +89,6 @@ export function errorMessage(
 
   const databaseMessages: Record<string, string> = {
     "report amount exceeds allocated balance": "The report amount exceeds your allocated balance. Refresh the page to see the latest allocation.",
-    "set the initial balance first": "Set your initial balance for this type before allocating funds.",
     "transfer amount must remain positive": "A transfer amount must remain greater than zero.",
     "insufficient available balance": "This amount exceeds the available balance, including pending allocations.",
     "insufficient available balance for this business date": "This amount exceeds the available balance for this business date or a later date. Refresh and check the dated balances.",

@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { openDeviceShift } from "@/app/actions";
 import { ConfirmForm } from "@/components/confirm-form";
 import { AmountInput } from "@/components/amount-input";
+import { SubmitButton } from "@/components/submit-button";
 import { formatAmount } from "@/lib/amount-format";
 
 type BalanceType = { id: string; name: string };
@@ -26,7 +27,7 @@ function OpeningLine({ type, previous }: { type: BalanceType; previous?: string 
     </label> : null}
     <div className="field">
       <label htmlFor={amountId}>{type.name} opening balance on device</label>
-      <AmountInput id={amountId} name="line_amount" min="0" placeholder="0.00" required readOnly={sameAsPrevious} value={sameAsPrevious ? previous ?? "" : amount} onValueChange={setAmount} />
+      <AmountInput id={amountId} name="line_amount" min="0" placeholder="0" required readOnly={sameAsPrevious} value={sameAsPrevious ? previous ?? "" : amount} onValueChange={setAmount} />
     </div>
   </div>;
 }
@@ -37,6 +38,6 @@ export function DeviceShiftOpening({ shiftId, types, previous, returnTo }: { shi
     <input type="hidden" name="return_to" value={returnTo} />
     <p className="tiny">Enter the starting balance shown for each type.</p>
     {types.map((type) => <OpeningLine key={type.id} type={type} previous={previous.find((entry) => entry.balance_type_id === type.id)?.previous_closing} />)}
-    <button className="btn" disabled={!types.length}>Save opening balances</button>
+    <SubmitButton pendingLabel="Saving opening balances…" disabled={!types.length}>Save opening balances</SubmitButton>
   </ConfirmForm>;
 }

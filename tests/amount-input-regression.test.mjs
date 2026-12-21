@@ -1,6 +1,14 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import { amountLimitError, ungroupAmount } from '../src/lib/amount-limit.mjs';
+import { amountLimitError, ungroupAmount, numericAmountEntry } from '../src/lib/amount-limit.mjs';
+
+test('amount entry accepts only digits with an optional decimal', () => {
+  assert.equal(numericAmountEntry('1,000'), '1000');
+  assert.equal(numericAmountEntry('1,00'), '100'); // deleting within a grouped value
+  assert.equal(numericAmountEntry('150'), '150');
+  assert.equal(numericAmountEntry('150.25'), '150.25');
+  for (const text of ['abc', '1e3', '-2', '12.345', '1+2']) assert.equal(numericAmountEntry(text), null);
+});
 
 test('invalid amounts are preserved and rejected rather than transformed', () => {
   for (const raw of ['-3.50', '−1.00', '1.999', '12.3456', '1,23', '1..00', '1234567890123456789']) {

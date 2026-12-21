@@ -159,7 +159,7 @@ export function DailyReportForm({
             <input type="hidden" name="type_id" value={type.id} />
             <label htmlFor={`amount-${type.id}`}>{type.name}</label>
             <small className="tiny">Allocated through this date: {checkedDate === businessDate ? formatAmount(limits[type.id] ?? "0") : "Checking..."}</small>
-            <div className="amount-input-wrap"><span aria-hidden="true">Amount</span><AmountInput id={`amount-${type.id}`} name="line_amount" min="0" max={checkedDate === businessDate ? limits[type.id] ?? "0" : undefined} placeholder="0.00" required value={amounts[type.id] ?? ""} onValueChange={(entered) => setAmounts((previous) => ({ ...previous, [type.id]: entered }))} /></div>
+            <div className="amount-input-wrap"><span aria-hidden="true">Amount</span><AmountInput id={`amount-${type.id}`} name="line_amount" min="0" max={checkedDate === businessDate ? limits[type.id] ?? "0" : undefined} placeholder="0" required value={amounts[type.id] ?? ""} onValueChange={(entered) => setAmounts((previous) => ({ ...previous, [type.id]: entered }))} /></div>
           </div>
         ))}
       </div>

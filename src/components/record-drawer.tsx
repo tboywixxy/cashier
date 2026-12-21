@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, X } from "lucide-react";
 
@@ -13,6 +13,7 @@ export function RecordDrawer({ title, children, backHref, onDismiss }: Details &
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const router = useRouter();
+  const [closing, startTransition] = useTransition();
 
   useEffect(() => {
     const dialog = ref.current!;
@@ -21,7 +22,7 @@ export function RecordDrawer({ title, children, backHref, onDismiss }: Details &
   }, []);
 
   function dismiss() {
-    if (backHref) router.replace(backHref, { scroll: false });
+    if (backHref) startTransition(() => router.replace(backHref, { scroll: false }));
     else onDismiss?.();
   }
   return (
@@ -39,7 +40,9 @@ export function RecordDrawer({ title, children, backHref, onDismiss }: Details &
       <div className="record-drawer-content">
         <div className="report-drawer-header">
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className="report-drawer-close" aria-label="Close details" onClick={dismiss}><X size={19} /></button>
+          <button type="button" className="report-drawer-close" disabled={closing} aria-busy={closing} aria-label={closing ? "Closing details" : "Close details"} onClick={dismiss}>
+            {closing ? <span className="button-spinner" aria-hidden="true" /> : <X size={19} />}
+          </button>
         </div>
         <div className="report-drawer-body">{children}</div>
       </div>

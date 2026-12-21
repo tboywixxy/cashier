@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { reviewDeviceShift } from "@/app/actions";
 import { ConfirmForm } from "@/components/confirm-form";
+import { SubmitButton } from "@/components/submit-button";
 import { missingReviewNotes, reviewApprovalDisabled } from "@/lib/shift-review-readiness.mjs";
 
 export type ShiftReviewRow = {
@@ -50,6 +51,6 @@ export function ShiftReviewForm({ shiftId, returnTo, rows, blockedReason, hasExc
     <p id={messageId} className={blockedReason ? "form-warning" : "tiny"} role={blockedReason ? "status" : undefined}>
       {blockedReason ?? (missingNotes.length ? `Add an explanation of at least 12 characters and two words for each difference (${missingNotes.length} remaining).` : hasExclusions && !acknowledged ? "Acknowledge the excluded transfers to continue." : "Figures will be checked again when you approve.")}
     </p>
-    <button className="btn" disabled={disabled} aria-describedby={messageId}>Approve shift</button>
+    <SubmitButton pendingLabel="Approving shift…" disabled={disabled} aria-describedby={messageId}>Approve shift</SubmitButton>
   </ConfirmForm>;
 }

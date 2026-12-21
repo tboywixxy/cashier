@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { setPassword } from "@/app/auth-actions";
 import { Brand, Notice } from "@/components/ui";
 import { PasswordInput } from "@/components/password-input";
+import { SubmitButton } from "@/components/submit-button";
 import { createClient } from "@/lib/supabase/server";
 export default async function SetPassword({
   searchParams,
@@ -37,7 +38,7 @@ export default async function SetPassword({
             minLength={12}
             autoComplete="new-password"
           />
-          <button className="btn">Save password</button>
+          <SubmitButton pendingLabel="Saving password…">Save password</SubmitButton>
         </form>
       </div>
     </main>

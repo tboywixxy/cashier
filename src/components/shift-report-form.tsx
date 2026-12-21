@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { submitDeviceShift } from "@/app/actions";
 import { ConfirmForm } from "@/components/confirm-form";
 import { AmountInput } from "@/components/amount-input";
+import { SubmitButton } from "@/components/submit-button";
 import { Field } from "@/components/ui";
 import { calculatedClosing, formatSignedCents } from "@/lib/reconciliation.mjs";
 
@@ -14,7 +15,7 @@ function ReportEntry({ line, amount, onAmountChange }: { line: BalanceLine; amou
   return <div className="shift-entry">
     <input type="hidden" name="type_id" value={line.id} />
     <label htmlFor={id}>{line.name.toUpperCase()} amount deducted</label>
-    <AmountInput id={id} name="reported_amount" min="0" required placeholder="0.00" value={amount} onValueChange={onAmountChange} />
+    <AmountInput id={id} name="reported_amount" min="0" required placeholder="0" value={amount} onValueChange={onAmountChange} />
   </div>;
 }
 
@@ -43,7 +44,7 @@ function ClosingEntry({ line, reported }: { line: BalanceLine; reported: string 
       <span>Use calculated closing balance</span>
     </label>
     <label htmlFor={id}>{line.name} actual closing balance</label>
-    <AmountInput id={id} name="closing_amount" min="0" required placeholder="0.00" readOnly={useCalculated && canUseCalculated} value={useCalculated && canUseCalculated ? calculatedAmount : manualAmount} onValueChange={setManualAmount} />
+    <AmountInput id={id} name="closing_amount" min="0" required placeholder="0" readOnly={useCalculated && canUseCalculated} value={useCalculated && canUseCalculated ? calculatedAmount : manualAmount} onValueChange={setManualAmount} />
   </div>;
 }
 
@@ -63,6 +64,6 @@ export function ShiftReportForm({ shiftId, lines, returnTo, hasUnresolvedTransfe
     </section>
     <Field label="Submission note or discrepancy explanation (optional)" name="notes" placeholder="Explain any differences for the admin reviewer" />
     {hasUnresolvedTransfers && <p className="form-warning">Confirm or resolve all transfers for this shift before submitting its closing balance.</p>}
-    <button className="btn" disabled={!lines.length || hasUnresolvedTransfers}>Submit closing for review</button>
+    <SubmitButton pendingLabel="Submitting closing…" disabled={!lines.length || hasUnresolvedTransfers}>Submit closing for review</SubmitButton>
   </ConfirmForm>;
 }

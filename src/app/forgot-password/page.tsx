@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requestReset } from "@/app/auth-actions";
+import { SubmitButton } from "@/components/submit-button";
 import { Brand, Notice } from "@/components/ui";
 export default async function Forgot({
   searchParams,
@@ -19,7 +20,7 @@ export default async function Forgot({
             <label htmlFor="email">Email address</label>
             <input id="email" name="email" type="email" required />
           </div>
-          <button className="btn">Send reset link</button>
+          <SubmitButton pendingLabel="Sending reset link…">Send reset link</SubmitButton>
         </form>
         <p className="tiny">
           <Link href="/login">Back to sign in</Link>

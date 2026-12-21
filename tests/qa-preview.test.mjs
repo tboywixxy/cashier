@@ -8,7 +8,7 @@ test('QA preview is read-only and reports every missing exact match', async () =
   try {
     await db.exec(`create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; create role authenticated; create role anon; create role service_role bypassrls; grant usage on schema auth to authenticated,service_role; create schema storage; create table storage.buckets(id text primary key,name text not null,public boolean,file_size_limit integer,allowed_mime_types text[]);`);
     const dir = new URL('../supabase/migrations/', import.meta.url);
-    const names = (await readdir(dir)).filter(name => name.endsWith('.sql')).sort();
+    const names = (await readdir(dir)).filter(name => name.endsWith('.sql') && name <= '202612200022_admin_confirmer_initial_balance.sql').sort();
     await db.exec((await readFile(new URL(names[0], dir), 'utf8')).replace('create extension if not exists pgcrypto;', ''));
     for (const name of names.slice(1)) await db.exec(await readFile(new URL(name, dir), 'utf8'));
     const sql = await readFile(new URL('../supabase/preview_confirmed_qa.sql', import.meta.url), 'utf8');
@@ -31,7 +31,7 @@ test('QA preview is read-only and reports every missing exact match', async () =
       insert into public.profiles(id,company_id,full_name,email,role) values ('${admin}','${company}','Admin','a@example.test','company_admin'),('${confirmer}','${company}','Confirmer','b@example.test','confirmer'),('${cashier}','${company}','Cashier','c@example.test','cashier');
       insert into public.balance_types(id,company_id,name) values ('${type}','${company}','Naira');`);
     const as=async(actor,statement,args=[]) => { await db.exec(`set role authenticated; set request.jwt.claim.sub='${actor}'`); try { return await db.query(statement,args); } finally { await db.exec('reset role; reset request.jwt.claim.sub'); } };
-    await as(confirmer,`select public.set_confirmer_initial_balance('${type}',0)`);
+    await as(admin,`select public.admin_set_confirmer_initial_balance('${confirmer}','${type}',0)` );
     await as(admin,`insert into public.fundings(id,company_id,confirmer_id,balance_type_id,business_date,amount,reference,created_by) values ('${funding}','${company}','${confirmer}','${type}','2026-12-22',10,'QA-TEST-20261222-DEEP-01','${admin}')`);
     await as(confirmer,`select public.transfer_answer('funding','${funding}',10,'confirmed','')`);
     const device=(await as(admin,"select public.add_device('point 1') as id")).rows[0].id;

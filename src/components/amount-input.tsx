@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import type { InputHTMLAttributes } from "react";
-import { formatAmount } from "@/lib/amount-format";
-import { amountLimitError, ungroupAmount } from "@/lib/amount-limit.mjs";
+import { amountInputValue, formatAmount } from "@/lib/amount-format";
+import { amountLimitError, numericAmountEntry } from "@/lib/amount-limit.mjs";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "name" | "value" | "defaultValue" | "onChange" | "max" | "min"> & {
   name: string;
@@ -15,8 +15,9 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "name" | "valu
 };
 
 export function AmountInput({ name, value, defaultValue = "", max, min, onValueChange, ...props }: Props) {
-  const [internal, setInternal] = useState(defaultValue);
+  const [internal, setInternal] = useState(() => amountInputValue(defaultValue));
   const raw = value ?? internal;
+  const shownRaw = props.readOnly ? amountInputValue(raw) : raw;
   const inputRef = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
 
@@ -37,11 +38,15 @@ export function AmountInput({ name, value, defaultValue = "", max, min, onValueC
       type="text"
       inputMode="decimal"
       autoComplete="off"
-      value={formatAmount(raw)}
+      value={formatAmount(shownRaw)}
       pattern="[0-9]{1,3}(,[0-9]{3})*(\.[0-9]{1,2})?"
       onChange={(event) => {
         const position = event.target.selectionStart ?? event.target.value.length;
-        const next = ungroupAmount(event.target.value);
+        const next = numericAmountEntry(event.target.value);
+        if (next === null) {
+          event.currentTarget.value = formatAmount(shownRaw);
+          return;
+        }
         event.currentTarget.setCustomValidity(amountLimitError(next, min, max));
         const beforeCaret = event.target.value.slice(0, position).replaceAll(",", "").length;
         const shown = formatAmount(next);
@@ -59,6 +64,6 @@ export function AmountInput({ name, value, defaultValue = "", max, min, onValueC
       }}
       onBlur={props.onBlur}
     />
-    <input type="hidden" name={name} value={raw} disabled={props.disabled} />
+    <input type="hidden" name={name} value={raw} form={props.form} disabled={props.disabled} />
   </>;
 }

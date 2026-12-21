@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Card, Empty } from "@/components/ui";
 import { ActivityList, type ActivityListItem } from "@/components/activity-list";
 import type { Actor } from "@/lib/auth";
-import { displayDate, displayTime, localDayUtcRange } from "@/lib/format";
+import { displayDate, displayTime, localDayUtcRange, shiftDisplayLabel } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { formatAmount } from "@/lib/amount-format";
 
@@ -22,6 +22,7 @@ type Activity = {
 const staffActions = [
   "funding.created", "receipt.created", "allocation.created",
   "allocation.acknowledged", "report.submitted", "report.line.recorded",
+  "staff.money_reported", "device.shift_opened", "device.shift_finished",
   "balance.opening.recorded", "balance.closing.recorded", "record.corrected",
   "device.shift_assigned", "device.shift_reassigned", "device.opening_submitted", "device.shift_reviewed", "device.closing_submitted", "device.report_submitted", "device.report_corrected",
   "transfer.initial_balance_set", "transfer.initial_balance_corrected", "transfer.confirmed", "transfer.disputed", "transfer.problem_reviewed",
@@ -43,7 +44,7 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
   const extra: string[] = [];
   if (amount) extra.push(`${type}: ${amount}`);
   if (date) extra.push(date);
-  if (period && period !== "daily") extra.push(`${period} shift`);
+  if (period && period !== "daily") extra.push(`${shiftDisplayLabel(period, true)} shift`);
 
   switch (event.action) {
     case "balance.opening.recorded":
@@ -62,6 +63,8 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
       return { title: `${editor} reported a transfer problem`, subtitle: value(details, "reason"), meta: "", tone: "warn" as const };
     case "transfer.problem_reviewed":
       return { title: `${editor} addressed a transfer problem`, subtitle: value(details, "note"), meta: "", tone: "neutral" as const };
+    case "transfer.initial_balance_set":
+      return { title: `${editor} set an initial balance${recipient ? ` for ${recipient}` : ""}`, subtitle: `${type} · ${amount}`, meta: "", tone: "neutral" as const };
     case "transfer.initial_balance_corrected":
       return { title: `${editor} corrected an initial balance`, subtitle: `${formatAmount(value(details, "before"))} -> ${formatAmount(value(details, "after"))} - ${value(details, "reason")}`, meta: "", tone: "warn" as const };
     case "device.report_corrected":
@@ -72,14 +75,34 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
       return { title: `${editor} submitted a ${period || "daily"} report`, subtitle: date, meta: "", tone: "good" as const };
     case "report.line.recorded":
       return { title: `${editor} recorded a ${type} balance`, subtitle: amount, meta: [date, period].filter(Boolean).join(" · "), tone: "neutral" as const };
+    case "staff.money_reported": {
+      const received = formatAmount(value(details, "received"));
+      const remaining = formatAmount(value(details, "remaining"));
+      const hasShiftId = Boolean(value(details, "shift_id"));
+      const parts = [
+        received ? `${type} received: ${received}` : "",
+        hasShiftId && remaining ? `Left: ${remaining}` : "",
+        date,
+        period ? `${shiftDisplayLabel(period, true)} shift` : "",
+      ].filter(Boolean);
+      return { title: `${editor} submitted a daily money report`, subtitle: parts.join(" · "), meta: "", tone: "good" as const };
+    }
+    case "device.shift_opened":
+      return { title: `${editor} started a shift`, subtitle: [date, period ? `${shiftDisplayLabel(period, true)} shift` : ""].filter(Boolean).join(" · "), meta: "", tone: "neutral" as const };
+    case "device.shift_finished":
+      return { title: `${editor} finished a shift`, subtitle: [date, period ? `${shiftDisplayLabel(period, true)} shift` : ""].filter(Boolean).join(" · "), meta: "", tone: "good" as const };
     case "funding.created":
-      return { title: `${editor} recorded a transfer${recipient ? ` to ${recipient}` : " to a confirmer"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
+      return { title: `${editor} noted amount sent${recipient ? ` to ${recipient}` : " to a confirmer"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "receipt.created":
       return { title: `${editor} recorded funds received`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "allocation.created":
-      return { title: `${editor} recorded a transfer${recipient ? ` to ${recipient}` : " to a cashier"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
+      return { title: `${editor} reported amount sent${recipient ? ` to ${recipient}` : " to a cashier"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "allocation.acknowledged":
       return { title: `${editor} responded to a transfer to a cashier`, subtitle: `${value(details, "status").replaceAll("_", " ")}${value(details, "note") ? ` · ${value(details, "note")}` : ""}`, meta: date, tone: "neutral" as const };
+    case "staff.initial_password_set":
+      return { title: `${editor} set an initial password for ${recipient || "a team member"}`, subtitle: "", meta: "", tone: "neutral" as const };
+    case "staff.added":
+      return { title: `${editor} added ${recipient || "a team member"}`, subtitle: value(details, "role").replaceAll("_", " "), meta: "", tone: "neutral" as const };
     case "staff.invited":
       return { title: `${editor} invited ${recipient || "a team member"}`, subtitle: value(details, "role").replaceAll("_", " "), meta: "", tone: "neutral" as const };
     case "staff.deletion_requested":

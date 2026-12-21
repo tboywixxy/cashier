@@ -19,7 +19,6 @@ export function AllocationAmountFields({
   const balanceId = useId();
   const selectedBalance = balances.find((balance) => balance.balance_type_id === typeId);
   const available = selectedBalance?.available ?? null;
-  const canAllocate = available !== null && Number(available) > 0;
 
   return <>
     <CustomSelect
@@ -33,16 +32,14 @@ export function AllocationAmountFields({
     <div className="field">
       <label htmlFor={amountId}>Amount</label>
       <small id={balanceId} className="tiny allocation-available" aria-live="polite">
-        {typeId ? available === null ? "Set the initial balance for this type first." : `Available at selected date: ${formatAmount(selectedBalance?.on_date)}. Maximum safe to send: ${formatAmount(available)}` : "Choose a balance type to see its available balance."}
+        {typeId && available !== null ? `Available at selected date: ${formatAmount(selectedBalance?.on_date)}.` : "Choose a balance type and enter the amount to send."}
       </small>
       <AmountInput
         id={amountId}
         name="amount"
         min="0.01"
-        max={available ?? undefined}
         required
-        disabled={!canAllocate}
-        placeholder="0.00"
+        placeholder="0"
         aria-describedby={balanceId}
       />
     </div>

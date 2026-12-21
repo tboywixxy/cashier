@@ -5,13 +5,14 @@ import { ShiftReportForm, type BalanceLine } from "@/components/shift-report-for
 import { TransferResponse } from "@/components/transfer-response";
 import { CashierReceivedList, type ReceivedTransfer } from "@/components/cashier-received-list";
 import { ConfirmForm } from "@/components/confirm-form";
+import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Empty, Field } from "@/components/ui";
-import { formatAmount } from "@/lib/amount-format";
+import { formatAmount, formatBalanceAmount } from "@/lib/amount-format";
 import { businessToday, displayDate, displayTime, transferTimeIssue } from "@/lib/format";
 import { cents } from "@/lib/money.mjs";
 import { formatSignedCents } from "@/lib/reconciliation.mjs";
 import { defaultCashierShiftStep } from "@/lib/cashier-shift-step.mjs";
-import { transferEvents, transferState } from "@/lib/transfer-state";
+import { transferEvents, transferState, isCreditedTransfer } from "@/lib/transfer-state";
 import type { Actor } from "@/lib/auth";
 import type { createClient } from "@/lib/supabase/server";
 
@@ -78,7 +79,7 @@ export async function CashierCurrentShift({ supabase, actor, timezone, testDate,
   const deviceName = devices.find((device) => device.id === deviceId)?.name ?? "Device";
   const period = activeShift?.period ?? assignment?.period;
   const activePending = pending.filter((item) => item.device_shift_id === activeShift?.id);
-  const unresolvedForClosing = allocations.some((item) => item.device_shift_id === activeShift?.id && transferStatus(item) !== "Confirmed");
+  const unresolvedForClosing = allocations.some((item) => item.device_shift_id === activeShift?.id && !isCreditedTransfer(transferStatus(item)));
   const legacyDifferenceForClosing = allocations.some((item) => item.device_shift_id === activeShift?.id && acknowledgements.some((ack) => ack.allocation_id === item.id && ack.status === "difference"));
   const stepUrl = (target: string) => `/dashboard?${assignment ? `assignment=${assignment.id}&` : ""}step=${target}`;
 
@@ -94,7 +95,7 @@ export async function CashierCurrentShift({ supabase, actor, timezone, testDate,
   const defaultStep = defaultCashierShiftStep(activeShift?.status, activePending.length, report !== null);
   const selectedStep = step === "opening" || step === "confirm" || step === "received" || step === "closing" ? step : defaultStep;
   const balanceTypes = types.filter((type) => type.active || balances.some((balance) => balance.balance_type_id === type.id) || previous.some((item) => item.balance_type_id === type.id));
-  const confirmed = allocations.filter((item) => item.device_shift_id === activeShift?.id && transferStatus(item) === "Confirmed");
+  const confirmed = allocations.filter((item) => item.device_shift_id === activeShift?.id && isCreditedTransfer(transferStatus(item)));
   const lines: BalanceLine[] = balances.map((balance) => ({
     id: balance.balance_type_id,
     name: types.find((type) => type.id === balance.balance_type_id)?.name ?? "Balance",
@@ -115,7 +116,7 @@ export async function CashierCurrentShift({ supabase, actor, timezone, testDate,
     return {
       id: item.id,
       type: types.find((type) => type.id === item.balance_type_id)?.name ?? "Balance",
-      amount: formatAmount(effectiveAmount(item)),
+      amount: formatBalanceAmount(effectiveAmount(item), types.find((type) => type.id === item.balance_type_id)?.name),
       sender: senders.find((sender) => sender.allocation_id === item.id)?.sender_name ?? "the confirmer",
       reference: item.reference,
       sent: item.sent_at ? `${displayTime(item.sent_at, companyResult.data.timezone)} (${companyResult.data.timezone})` : "Not recorded",
@@ -126,7 +127,7 @@ export async function CashierCurrentShift({ supabase, actor, timezone, testDate,
       history: <ul className="cashier-received-history">
         <li>Recorded {displayTime(item.created_at, companyResult.data.timezone)} ({companyResult.data.timezone})</li>
         {legacy && <li>{legacy.status === "received" ? "Receipt confirmed" : "Problem reported"} {displayTime(legacy.created_at, companyResult.data.timezone)}{legacy.note && <> - {legacy.note}</>}</li>}
-        {receiptEvents.map((event) => <li key={event.id}>{event.status === "confirmed" ? "Receipt confirmed" : "Problem reported"} {displayTime(event.created_at, companyResult.data.timezone)}{event.reason && <> - {event.reason}</>}{events.reviews.filter((review) => review.response_id === event.id).map((review) => <p key={review.created_at}>Reviewed {displayTime(review.created_at, companyResult.data.timezone)}: {review.note}</p>)}</li>)}
+        {receiptEvents.map((event) => <li key={event.id}>{event.status === "confirmed" ? "Receipt confirmed" : event.status === "recorded" ? "Transfer recorded" : "Problem reported"} {displayTime(event.created_at, companyResult.data.timezone)}{event.reason && <> - {event.reason}</>}{events.reviews.filter((review) => review.response_id === event.id).map((review) => <p key={review.created_at}>Reviewed {displayTime(review.created_at, companyResult.data.timezone)}: {review.note}</p>)}</li>)}
         {itemCorrections.map((correction, index) => <li key={index}>Amount corrected from {formatAmount(correction.original_amount)} to {formatAmount(correction.corrected_amount)} on {displayTime(correction.created_at, companyResult.data.timezone)} - {correction.reason}</li>)}
       </ul>,
     };
@@ -146,17 +147,17 @@ export async function CashierCurrentShift({ supabase, actor, timezone, testDate,
       </nav>
       {slots.length > 1 && <nav className="cashier-shift-switcher" aria-label="Choose assigned shift">{slots.map((slot) => { const key = slot.assignment?.id ?? slot.shift!.id; const name = devices.find((device) => device.id === (slot.assignment?.device_id ?? slot.shift?.device_id))?.name ?? "Device"; const label = `${name} · ${(slot.assignment?.period ?? slot.shift?.period) === "morning" ? "Morning" : "Night"}`; return <Link key={key} className={slot === selectedSlot ? "active" : ""} href={slot.assignment ? `/dashboard?assignment=${slot.assignment.id}&step=${selectedStep}` : `/dashboard/history?record=${slot.shift!.id}`}>{label}</Link>; })}</nav>}
       {selectedStep === "opening" && <div className="cashier-step-panel">
-        {!activeShift && assignment && <Card title="Start this shift"><p>Start the shift before entering opening balances.</p><form action={prepareDeviceShift}><input type="hidden" name="assignment_id" value={assignment.id} /><input type="hidden" name="business_date" value={day} /><input type="hidden" name="return_to" value={stepUrl("opening")} /><button className="btn">Start shift</button></form></Card>}
+        {!activeShift && assignment && <Card title="Start this shift"><p>Start the shift before entering opening balances.</p><form action={prepareDeviceShift}><input type="hidden" name="assignment_id" value={assignment.id} /><input type="hidden" name="business_date" value={day} /><input type="hidden" name="return_to" value={stepUrl("opening")} /><SubmitButton pendingLabel="Starting shift…">Start shift</SubmitButton></form></Card>}
         {activeShift && <Card title="Shift balance handover" description="Previous shift closing balance compared with this shift's opening balance.">
           <div className="cashier-balance-table"><div className="cashier-balance-head"><span>Balance type</span><span>Previous shift closing balance</span><span>Current shift opening balance</span></div>
-            {balanceTypes.map((type) => { const prior = previous.find((item) => item.balance_type_id === type.id)?.previous_closing ?? null; const entered = balances.find((item) => item.balance_type_id === type.id)?.opening_amount ?? null; const mismatch = prior !== null && entered !== null && cents(prior) !== cents(entered); return <div className={`cashier-balance-line${mismatch ? " mismatch" : ""}`} key={type.id}><strong>{type.name}</strong><span>{prior === null ? "Not recorded" : formatAmount(prior)}</span><span>{entered === null ? "Not entered" : formatAmount(entered)}{mismatch && <small>Difference</small>}</span></div>; })}
+            {balanceTypes.map((type) => { const prior = previous.find((item) => item.balance_type_id === type.id)?.previous_closing ?? null; const entered = balances.find((item) => item.balance_type_id === type.id)?.opening_amount ?? null; const mismatch = prior !== null && entered !== null && cents(prior) !== cents(entered); return <div className={`cashier-balance-line${mismatch ? " mismatch" : ""}`} key={type.id}><strong>{type.name}</strong><span>{prior === null ? "Not recorded" : formatBalanceAmount(prior, type.name)}</span><span>{entered === null ? "Not entered" : formatBalanceAmount(entered, type.name)}{mismatch && <small>Difference</small>}</span></div>; })}
           </div>
         </Card>}
         {activeShift?.status === "assigned" && <Card title="Enter opening balances"><DeviceShiftOpening shiftId={activeShift.id} types={types.filter((type) => type.active)} previous={previous} returnTo={stepUrl("opening")} /></Card>}
       </div>}
       {selectedStep === "confirm" && <Card title="Confirm transfer receipt" description="Check each amount sent to this shift, then confirm that you received it.">
         {activePending.length ? <div className="cashier-confirm-list">{activePending.map((item) => <div className="cashier-transfer-card" key={item.id}>
-          <div className="receipt-details"><strong>{types.find((type) => type.id === item.balance_type_id)?.name ?? "Balance"} | {formatAmount(effectiveAmount(item))}</strong><dl><div><dt>From</dt><dd>{senders.find((sender) => sender.allocation_id === item.id)?.sender_name ?? "Confirmer"}</dd></div><div><dt>Business date</dt><dd>{displayDate(item.business_date)}</dd></div><div><dt>Sent</dt><dd>{displayTime(item.sent_at ?? item.created_at, companyResult.data.timezone)} ({companyResult.data.timezone})</dd></div><div><dt>Device and shift</dt><dd>{deviceName} | {period === "morning" ? "Morning" : "Night"}</dd></div><div><dt>Reference</dt><dd>{item.reference || "Not provided"}</dd></div><div><dt>Note</dt><dd>{item.notes || "None"}</dd></div></dl>{transferTimeIssue(item.sent_at) && <p className="form-warning">{transferTimeIssue(item.sent_at)}</p>}</div>
+          <div className="receipt-details"><strong>{types.find((type) => type.id === item.balance_type_id)?.name ?? "Balance"} | {formatBalanceAmount(effectiveAmount(item), types.find((type) => type.id === item.balance_type_id)?.name)}</strong><dl><div><dt>From</dt><dd>{senders.find((sender) => sender.allocation_id === item.id)?.sender_name ?? "Confirmer"}</dd></div><div><dt>Business date</dt><dd>{displayDate(item.business_date)}</dd></div><div><dt>Sent</dt><dd>{displayTime(item.sent_at ?? item.created_at, companyResult.data.timezone)} ({companyResult.data.timezone})</dd></div><div><dt>Device and shift</dt><dd>{deviceName} | {period === "morning" ? "Morning" : "Night"}</dd></div><div><dt>Reference</dt><dd>{item.reference || "Not provided"}</dd></div><div><dt>Note</dt><dd>{item.notes || "None"}</dd></div></dl>{transferTimeIssue(item.sent_at) && <p className="form-warning">{transferTimeIssue(item.sent_at)}</p>}</div>
           <TransferResponse id={item.id} kind="allocation" amount={effectiveAmount(item)} typeName={types.find((type) => type.id === item.balance_type_id)?.name ?? "Balance"} sender={senders.find((sender) => sender.allocation_id === item.id)?.sender_name ?? "the confirmer"} returnTo={stepUrl("confirm")} />
         </div>)}</div> : <><Empty text="No transfers are awaiting confirmation for this shift." /><p><Link href={stepUrl("received")}>View confirmed money received</Link></p></>}
       </Card>}
@@ -167,10 +168,10 @@ export async function CashierCurrentShift({ supabase, actor, timezone, testDate,
       {selectedStep === "closing" && <div className="cashier-step-panel">
         {activeShift?.status === "open" ? <section className="card cashier-close-card">
           {legacyDifferenceForClosing && <p className="form-warning">An older receipt is marked as a difference. Contact your admin; it cannot be resolved on this screen.</p>}
-          {report ? <ConfirmForm action={closeDeviceShift} message="Submit closing balances for review?" className="cashier-close-form"><input type="hidden" name="shift_id" value={activeShift.id} /><input type="hidden" name="return_to" value={stepUrl("closing")} /><h2>Close shift</h2><p className="tiny">The report is already saved. Enter closing balances to finish this shift.</p><div className="shift-entry-grid">{lines.map((line) => <div key={line.id}><input type="hidden" name="type_id" value={line.id} /><Field label={`${line.name} closing balance`} name="line_amount" required /></div>)}</div>{unresolvedForClosing && <p className="form-warning">Confirm or resolve all transfers for this shift before submitting its closing balance.</p>}<button className="btn" disabled={unresolvedForClosing}>Submit closing for review</button></ConfirmForm>
+          {report ? <ConfirmForm action={closeDeviceShift} message="Submit closing balances for review?" className="cashier-close-form"><input type="hidden" name="shift_id" value={activeShift.id} /><input type="hidden" name="return_to" value={stepUrl("closing")} /><h2>Close shift</h2><p className="tiny">The report is already saved. Enter closing balances to finish this shift.</p><div className="shift-entry-grid">{lines.map((line) => <div key={line.id}><input type="hidden" name="type_id" value={line.id} /><Field label={`${line.name} closing balance`} name="line_amount" required /></div>)}</div>{unresolvedForClosing && <p className="form-warning">Confirm or resolve all transfers for this shift before submitting its closing balance.</p>}<SubmitButton pendingLabel="Submitting closing…" disabled={unresolvedForClosing}>Submit closing for review</SubmitButton></ConfirmForm>
             : <ShiftReportForm shiftId={activeShift.id} lines={lines} returnTo={stepUrl("closing")} hasUnresolvedTransfers={unresolvedForClosing} />}
         </section> : activeShift?.status === "closing_review" || activeShift?.status === "closed" ? <Card title="Closing balances on device" description={activeShift.status === "closed" ? "Reviewed by the admin." : "Submitted for admin review."}>
-          <div className="cashier-allocation-list">{balances.map((balance) => <div key={balance.balance_type_id}><span>{types.find((type) => type.id === balance.balance_type_id)?.name ?? "Balance"}</span><strong>{balance.actual_closing === null ? "Not recorded" : formatAmount(balance.actual_closing)}</strong></div>)}</div>
+          <div className="cashier-allocation-list">{balances.map((balance) => <div key={balance.balance_type_id}><span>{types.find((type) => type.id === balance.balance_type_id)?.name ?? "Balance"}</span><strong>{balance.actual_closing === null ? "Not recorded" : formatBalanceAmount(balance.actual_closing, types.find((type) => type.id === balance.balance_type_id)?.name)}</strong></div>)}</div>
         </Card> : <Card title="Closing balance"><Empty text="Save opening balances before you close this shift." /></Card>}
         {reportLines.length > 0 && <Card title="Amount deducted"><div className="cashier-allocation-list">{reportLines.map((line) => <div key={line.id}><span>{line.label}</span><strong>{formatAmount(reportCorrections.find((correction) => correction.line_id === line.id)?.corrected_amount ?? line.amount)}</strong></div>)}</div></Card>}
       </div>}

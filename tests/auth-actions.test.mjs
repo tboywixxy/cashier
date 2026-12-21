@@ -46,6 +46,7 @@ function actionFixture(env = productionEnv, actorRole = "company_admin", deletio
   const actor = { id: "admin-id", company_id: "existing-company-id", full_name: "Existing admin", role: actorRole };
   const admin = {
     auth: { admin: {
+      async createUser(...args) { calls.push(["createUser", ...args]); return { data: { user: { id: "new-user-id" } }, error: null }; },
       async inviteUserByEmail(...args) { calls.push(["invite", ...args]); return { data: { user: { id: "new-user-id" } }, error: null }; },
       async generateLink(...args) { calls.push(["generateLink", ...args]); return { data: { user: { id: "new-user-id" }, properties: { hashed_token: "test-hash" } }, error: null }; },
     } },
@@ -78,7 +79,7 @@ function actionFixture(env = productionEnv, actorRole = "company_admin", deletio
   return { actions, calls, writes, actor, filters };
 }
 
-test("new invitations exclude completed deletion tombstones without changing company or role", async () => {
+test("new staff exclude completed deletion tombstones without changing company or role", async () => {
   const fixture = actionFixture(productionEnv, "company_admin", { staff: [], companies: [] });
   await assert.rejects(fixture.actions.inviteStaff(formData({ email: "old@example.com", full_name: "Returning staff", role: "cashier" })), redirectsTo("/dashboard/team?tab=invite&success="));
   assert.deepEqual(fixture.filters, [["profiles", "auth_deleted_at", null]]);
@@ -153,11 +154,11 @@ test("deletion actions validate form and role, use caller JWT scope, and call Au
   }
 });
 
-test("cashier and confirmer invitations retain the actor's company, requested role, and audit metadata", async () => {
+test("staff creation keeps company, role, and audit data without sending email", async () => {
   for (const role of ["cashier", "confirmer", "company_admin"]) {
     const fixture = actionFixture();
     await assert.rejects(fixture.actions.inviteStaff(formData({ email: "New.Staff@example.com", full_name: "New staff", role })), redirectsTo("/dashboard/team?tab=invite&success="));
-    assert.deepEqual(fixture.calls, [["invite", "new.staff@example.com", { redirectTo: `${production}/auth/confirm` }]]);
+    assert.deepEqual(fixture.calls, [["createUser", { email: "new.staff@example.com", email_confirm: false, app_metadata: { password_setup_pending: true } }]]);
     assert.deepEqual(fixture.writes.find(item => item.table === "profiles").row, {
       id: "new-user-id", company_id: fixture.actor.company_id, full_name: "New staff", email: "new.staff@example.com", role,
     });
@@ -168,7 +169,7 @@ test("cashier and confirmer invitations retain the actor's company, requested ro
   }
 });
 
-test("invitation role checks reject non-admin actors and platform roles before any mutation", async () => {
+test("staff creation role checks reject non-admin actors and platform roles before any mutation", async () => {
   for (const [actorRole, invitedRole] of [["cashier", "cashier"], ["confirmer", "cashier"], ["company_admin", "platform_admin"]]) {
     const fixture = actionFixture(productionEnv, actorRole);
     await assert.rejects(fixture.actions.inviteStaff(formData({ email: "staff@example.com", full_name: "Staff", role: invitedRole })), redirectsTo("/dashboard/team?tab=invite&error="));
@@ -176,22 +177,92 @@ test("invitation role checks reject non-admin actors and platform roles before a
   }
 });
 
-test("invalid production URL blocks both staff invitations and company creation before writes", async () => {
-  const fixture = actionFixture({ NODE_ENV: "production", NEXT_PUBLIC_APP_URL: "http://localhost:3000" }, "platform_admin");
-  await assert.rejects(fixture.actions.createCompany(formData({ name: "Company", contact_email: "contact@example.com", admin_email: "admin@example.com", admin_name: "Admin", starts_on: "2026-12-01", ends_on: "2027-12-01" })), redirectsTo("/dashboard?error="));
-  assert.equal(fixture.calls.length + fixture.writes.length, 0);
-  const staffFixture = actionFixture({ NODE_ENV: "production", NEXT_PUBLIC_APP_URL: "http://localhost:3000" });
-  await assert.rejects(staffFixture.actions.inviteStaff(formData({ email: "staff@example.com", full_name: "Staff", role: "cashier" })), redirectsTo("/dashboard/team?tab=invite&error="));
-  assert.equal(staffFixture.calls.length + staffFixture.writes.length, 0);
+test("company and staff creation do not depend on an email redirect", async () => {
+  const env = { NODE_ENV: "production", NEXT_PUBLIC_APP_URL: "http://localhost:3000" };
+  const fixture = actionFixture(env, "platform_admin");
+  await assert.rejects(fixture.actions.createCompany(formData({ name: "Company", contact_email: "contact@example.com", admin_email: "admin@example.com", admin_name: "Admin", admin_password: "a-secure-password" })), redirectsTo("/dashboard?success="));
+  assert.deepEqual(fixture.calls, [["createUser", { email: "admin@example.com", password: "a-secure-password", email_confirm: true }]]);
+  assert.ok(!JSON.stringify(fixture.writes).includes("a-secure-password"));
+  const staffFixture = actionFixture(env);
+  await assert.rejects(staffFixture.actions.inviteStaff(formData({ email: "staff@example.com", full_name: "Staff", role: "cashier", password: "a-secure-password" })), redirectsTo("/dashboard/team?tab=invite&success="));
+  assert.deepEqual(staffFixture.calls, [["createUser", { email: "staff@example.com", password: "a-secure-password", email_confirm: true }]]);
+  assert.ok(!JSON.stringify(staffFixture.writes).includes("a-secure-password"));
 });
 
-test("first company admin invitation uses production callback and its newly created company", async () => {
+test("initial passwords only activate pending, active staff within the admin company", async () => {
+  const id = "00000000-0000-4000-8000-000000000002";
+  const companyId = "00000000-0000-4000-8000-000000000003";
+  const fields = { staff_id: id, company_id: companyId, password: "secure-password-123" };
+  function fixture({ actorRole = "company_admin", staff = { id, company_id: companyId, role: "cashier", full_name: "New staff", active: true }, pending = true, deleted = false, invited = false } = {}) {
+    const calls = []; const writes = [];
+    const actor = { id: "00000000-0000-4000-8000-000000000001", company_id: companyId, role: actorRole, full_name: "Boss" };
+    const admin = { auth: { admin: {
+      async getUserById(id) { calls.push(["get", id]); return { data: { user: { app_metadata: { password_setup_pending: pending, provider: "email" }, ...(invited ? { invited_at: "2026-12-20T00:00:00Z", email_confirmed_at: null, last_sign_in_at: null } : {}) } }, error: null }; },
+      async updateUserById(...args) { calls.push(["update", ...args]); return { error: null }; },
+    } }, from(table) { const filters = {}; const query = {
+      select() { return query; }, eq(k,v) { filters[k]=v; return query; },
+      async maybeSingle() { return { data: staff && filters.id === staff.id && filters.company_id === staff.company_id ? staff : null, error: null }; },
+      insert(row) { writes.push({ table, row }); return Promise.resolve({ error: null }); },
+    }; return query; } };
+    const actions = loadSource("src/app/actions.ts", {
+      "next/cache": { revalidatePath() {} }, "next/navigation": navigation,
+      "@/lib/auth": { async requireActor(roles) { if (!roles.includes(actor.role)) throw new Error("forbidden"); return { actor, supabase: {} }; } },
+      "@/lib/supabase/admin": { createAdminClient: () => admin },
+      "@/lib/account-deletion": { getDeletionState: async () => ({ staff: deleted ? [{ id, completed: false }] : [], companies: [] }) },
+      "@/lib/app-url.mjs": {}, "@/lib/validation": validation, "@/lib/format": {}, "@/lib/cashier-allocations": {}, "@/lib/money.mjs": {}, "@/lib/admin-transfer-filter.mjs": {},
+    });
+    return { actions, calls, writes };
+  }
+  const good = fixture();
+  await assert.rejects(good.actions.setInitialStaffPassword(formData(fields)), redirectsTo("/dashboard/team?tab=members&success="));
+  assert.deepEqual(good.calls, [["get", id], ["update", id, { password: fields.password, email_confirm: true, app_metadata: { password_setup_pending: false, provider: "email" } }]]);
+  assert.equal(good.writes[0].row.action, "staff.initial_password_set");
+  assert.ok(!JSON.stringify(good.writes).includes(fields.password));
+  for (const options of [{ actorRole: "cashier" }, { staff: null }, { staff: { id, company_id: "company-b", role: "cashier", active: true } }, { staff: { id, company_id: companyId, role: "cashier", active: false } }, { pending: false }, { deleted: true }]) {
+    const bad = fixture(options);
+    await assert.rejects(bad.actions.setInitialStaffPassword(formData(fields)), redirectsTo("/dashboard/team?tab=members&error="));
+    assert.ok(!bad.calls.some(call => call[0] === "update"));
+  }
+  const platform = fixture({ actorRole: "platform_admin", staff: { id, company_id: companyId, role: "company_admin", full_name: "Admin", active: true } });
+  await assert.rejects(platform.actions.setInitialStaffPassword(formData({ ...fields, return_to: "/dashboard?tab=companies" })), redirectsTo("/dashboard?tab=companies&success="));
+  assert.ok(platform.calls.some(call => call[0] === "update"));
+  const previousInvite = fixture({ actorRole: "platform_admin", pending: false, invited: true, staff: { id, company_id: companyId, role: "company_admin", full_name: "Admin", active: true } });
+  await assert.rejects(previousInvite.actions.setInitialStaffPassword(formData({ ...fields, return_to: "/dashboard?tab=companies" })), redirectsTo("/dashboard?tab=companies&success="));
+  assert.ok(previousInvite.calls.some(call => call[0] === "update"));
+  const platformCashier = fixture({ actorRole: "platform_admin" });
+  await assert.rejects(platformCashier.actions.setInitialStaffPassword(formData(fields)), redirectsTo("/dashboard/team?tab=members&error="));
+  assert.ok(!platformCashier.calls.some(call => call[0] === "update"));
+  const badPassword = fixture();
+  await assert.rejects(badPassword.actions.setInitialStaffPassword(formData({ ...fields, password: "short" })), redirectsTo("/dashboard/team?tab=members&error="));
+  assert.equal(badPassword.calls.length, 0);
+});
+
+test("invalid staff passwords are rejected before any account is created", async () => {
+  for (const password of ["short", " ".repeat(12), "x".repeat(201)]) {
+    const fixture = actionFixture();
+    await assert.rejects(fixture.actions.inviteStaff(formData({ email: "staff@example.com", full_name: "Staff", role: "cashier", password })), redirectsTo("/dashboard/team?tab=invite&error="));
+    assert.equal(fixture.calls.length + fixture.writes.length, 0);
+  }
+});
+
+test("creating a company without dates or password leaves a pending admin and sends no invitation", async () => {
   const fixture = actionFixture(productionEnv, "platform_admin");
-  await assert.rejects(fixture.actions.createCompany(formData({ name: "Company", contact_email: "contact@example.com", admin_email: "admin@example.com", admin_name: "Admin", starts_on: "2026-12-01", ends_on: "2027-12-01" })), redirectsTo("/dashboard?success="));
-  assert.deepEqual(fixture.calls[0], ["invite", "admin@example.com", { redirectTo: `${production}/auth/confirm` }]);
+  await assert.rejects(fixture.actions.createCompany(formData({ name: "Company", contact_email: "contact@example.com", admin_email: "admin@example.com", admin_name: "Admin" })), redirectsTo("/dashboard?success="));
+  assert.deepEqual(fixture.calls, [["createUser", { email: "admin@example.com", email_confirm: false, app_metadata: { password_setup_pending: true } }]]);
+  const company = fixture.writes.find(item => item.table === "companies").row;
+  assert.equal(company.subscription_status, "active");
+  assert.equal(company.subscription_starts_on, null);
+  assert.equal(company.subscription_ends_on, null);
+  assert.equal(fixture.writes.find(item => item.table === "subscription_events").row.new_ends_on, null);
   const profile = fixture.writes.find(item => item.table === "profiles").row;
   assert.equal(profile.company_id, "new-company-id");
   assert.equal(profile.role, "company_admin");
+});
+
+test("a short first-admin password is rejected before the company is created", async () => {
+  const fixture = actionFixture(productionEnv, "platform_admin");
+  await assert.rejects(fixture.actions.createCompany(formData({ name: "Company", contact_email: "contact@example.com", admin_email: "admin@example.com", admin_name: "Admin", admin_password: "short" })), redirectsTo("/dashboard?error="));
+  assert.equal(fixture.calls.length + fixture.writes.length, 0);
 });
 
 test("manual invitation links remain development-only and use the same configured callback", async () => {
@@ -389,7 +460,7 @@ test("funding amounts must be strictly positive before the database write", () =
 
 test("allocation feedback distinguishes a saved transfer from an uncertain request", async () => {
   const request="00000000-0000-4000-8000-000000000001";
-  const form=formData({ request_id: request, device_shift_assignment_id:"00000000-0000-4000-8000-000000000002", balance_type_id:"00000000-0000-4000-8000-000000000003", business_date:"2026-12-19", sent_local:"2026-12-19T12:00", amount:"5.00", reference:"", notes:"", return_to:"/dashboard?tab=allocate" });
+  const form=formData({ request_id: request, device_shift_assignment_id:"00000000-0000-4000-8000-000000000002", balance_type_id:"00000000-0000-4000-8000-000000000003", business_date:"2026-12-19", sent_local:"2026-12-19T12:00", amount:"5.00", recipient_before:"10.00", recipient_after:"15.00", reference:"", notes:"", return_to:"/dashboard?tab=allocate" });
   function setup(rpcError, refreshFails) {
     const calls=[];
     const actions=loadSource("src/app/actions.ts", {

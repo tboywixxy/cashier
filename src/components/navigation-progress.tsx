@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
 const routeOf = (url: URL) => `${url.pathname}${url.search}`;
+const navButtonSelector =
+  "a.btn, a.dashboard-tab, a.sidebar-link, .simple-shift-switcher a, .cashier-shift-switcher a, .cashier-step-tabs a";
 
 export function NavigationProgress() {
   const pathname = usePathname();
@@ -16,8 +18,18 @@ export function NavigationProgress() {
   const advanceRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hideRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingLinkRef = useRef<HTMLAnchorElement | null>(null);
+
+  const clearPendingLink = useCallback(() => {
+    const link = pendingLinkRef.current;
+    if (!link) return;
+    delete link.dataset.submitting;
+    link.removeAttribute("aria-busy");
+    pendingLinkRef.current = null;
+  }, []);
 
   const finish = useCallback(() => {
+    clearPendingLink();
     if (!activeRef.current) return;
     activeRef.current = false;
     if (advanceRef.current) clearInterval(advanceRef.current);
@@ -28,7 +40,7 @@ export function NavigationProgress() {
     hideRef.current = setTimeout(() => {
       bar.style.opacity = "0";
     }, 240);
-  }, []);
+  }, [clearPendingLink]);
 
   const start = useCallback(() => {
     const bar = barRef.current;
@@ -67,7 +79,15 @@ export function NavigationProgress() {
       const link = target.closest<HTMLAnchorElement>("a[href]");
       if (!link || link.hasAttribute("download") || (link.getAttribute("target") && link.getAttribute("target") !== "_self")) return;
       const url = new URL(link.href, window.location.href);
-      if (url.origin === window.location.origin && routeOf(url) !== currentRouteRef.current) start();
+      if (url.origin === window.location.origin && routeOf(url) !== currentRouteRef.current) {
+        if (link.matches(navButtonSelector)) {
+          clearPendingLink();
+          link.dataset.submitting = "true";
+          link.setAttribute("aria-busy", "true");
+          pendingLinkRef.current = link;
+        }
+        start();
+      }
     }
 
     function onSubmit(event: SubmitEvent) {
@@ -92,15 +112,18 @@ export function NavigationProgress() {
     document.addEventListener("click", onClick, true);
     document.addEventListener("submit", onSubmit, true);
     window.addEventListener("popstate", onPopState);
+    window.addEventListener("pageshow", finish);
     return () => {
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("submit", onSubmit, true);
       window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("pageshow", finish);
+      clearPendingLink();
       if (advanceRef.current) clearInterval(advanceRef.current);
       if (hideRef.current) clearTimeout(hideRef.current);
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
-  }, [start]);
+  }, [start, finish, clearPendingLink]);
 
   return <div ref={barRef} className="navigation-progress" aria-hidden="true" />;
 }

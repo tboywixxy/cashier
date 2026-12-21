@@ -89,7 +89,7 @@ export function Field({
         defaultValue={defaultValue}
         min={min ?? "0"}
         max={max}
-        placeholder={placeholder ?? "0.00"}
+        placeholder={placeholder ?? "0"}
       /> : <input
         id={id}
         name={name}

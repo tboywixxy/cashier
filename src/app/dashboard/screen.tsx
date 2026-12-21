@@ -4,19 +4,14 @@ import Link from "next/link";
 import Image from "next/image";
 import { notFound, redirect } from "next/navigation";
 import {
-  ArrowLeftRight,
   History,
   Monitor,
   LayoutDashboard,
-  LogOut,
   Settings2,
   UserRound,
-  UsersRound,
 } from "lucide-react";
 import {
   AdminView,
-  CashierView,
-  ConfirmerView,
   PlatformEvents,
   PlatformView,
   type Company,
@@ -28,19 +23,22 @@ import { requireActor } from "@/lib/auth";
 import { errorMessage } from "@/lib/validation";
 import { DashboardDataError } from "@/components/dashboard-data-error";
 import { ActivityView } from "./activity-view";
-import { CashierHistoryView } from "./cashier-history-view";
 import { ProfileView } from "./profile-view";
 import { RefreshOnReturn } from "@/components/refresh-on-return";
 import { DashboardRefresh } from "@/components/dashboard-refresh";
+import { SignOutButton } from "@/components/submit-button";
 import { DashboardLoading } from "@/components/dashboard-loading";
 import { businessToday } from "@/lib/format";
 import { cookies } from "next/headers";
 import { RoleDatePicker } from "@/components/role-date-picker";
-import { ShiftsView } from "./shifts-view";
+import { SimpleShiftsView } from "./simple-shifts-view";
+import { SimpleCashierView } from "./simple-cashier-view";
+import { SimpleConfirmerView } from "./simple-confirmer-view";
+import { SimpleAdminView } from "./simple-admin-view";
 import { DetectCompanyTimezone } from "@/components/detect-company-timezone";
 
 export type AdminSection =
-  "overview" | "cashiers" | "shifts" | "operations" | "team" | "settings" | "activity" | "profile" | "history";
+  "overview" | "cashiers" | "reconciliation" | "shifts" | "operations" | "team" | "settings" | "activity" | "profile" | "history";
 
 async function DashboardPanels({
   supabase,
@@ -51,14 +49,12 @@ async function DashboardPanels({
   search,
   page,
   tab,
+  shift,
   companyName,
   company,
-  shift,
   testDate,
-  testShift,
   record,
   assignment,
-  step,
   direction,
   device,
   transferSaved,
@@ -73,10 +69,8 @@ async function DashboardPanels({
   company: Company | null;
   shift?: string;
   testDate?: string;
-  testShift?: "morning" | "night";
   record?: string;
   assignment?: string;
-  step?: string;
   direction?: string;
   device?: string;
   transferSaved?: boolean;
@@ -90,20 +84,22 @@ async function DashboardPanels({
       content = await ProfileView({ supabase, actor, companyName });
     } else if (section === "activity") {
       content = await ActivityView({ supabase, actor, page, cashierId, date: actor.role === "cashier" || actor.role === "confirmer" ? date : undefined, timezone: company?.timezone });
-    } else if (section === "history" && actor.role === "cashier") {
-      content = await CashierHistoryView({ supabase, actor, date, record });
+    } else if (section === "history" && actor.role === "cashier" && company) {
+      content = await SimpleCashierView({ supabase, actor, company, date: date ?? testDate, shiftId: record });
     } else if (actor.role === "platform_admin") {
       platformBody = platformTab === "history"
         ? await PlatformEvents({ supabase })
         : await PlatformView({ supabase, tab: platformTab });
     } else if (section === "shifts" && actor.role === "company_admin" && company) {
-      content = await ShiftsView({ supabase, actor, company, date, shift, device, tab, record });
+      content = await SimpleShiftsView({ supabase, actor });
+    } else if (actor.role === "company_admin" && company && (section === "overview" || section === "operations" || section === "cashiers")) {
+      content = await SimpleAdminView({ supabase, actor, company, section, date: date ?? testDate, shift, deviceId: device });
     } else if (actor.role === "company_admin") {
       content = await AdminView({ supabase, actor, company, section, date: date ?? testDate, cashierId, search, page, tab, direction });
-    } else if (actor.role === "confirmer") {
-      content = await ConfirmerView({ supabase, actor, date: date ?? testDate, tab, testDate, testShift });
-    } else {
-      content = await CashierView({ supabase, actor, company, date, tab, testDate, testShift, assignment, step });
+    } else if (actor.role === "confirmer" && company) {
+      content = await SimpleConfirmerView({ supabase, actor, company, date: date ?? testDate, shift, deviceId: device });
+    } else if (actor.role === "cashier" && company) {
+      content = await SimpleCashierView({ supabase, actor, company, date: date ?? testDate, assignmentId: assignment, shiftId: record, deviceId: device, period: shift });
     }
   } catch (error) {
     console.error("Dashboard records could not load", error);
@@ -118,6 +114,16 @@ async function DashboardPanels({
         { key: "history", label: "History", href: "/dashboard?tab=history" },
       ]} />
       <div className="span12">{platformBody}</div>
+    </div>;
+  }
+  if (!failure && actor.role === "company_admin" && ["settings", "shifts", "team"].includes(section)) {
+    content = <div className="grid simple-workspace">
+      <DashboardTabs label="Settings sections" active={section} items={[
+        { key: "settings", label: "General", href: "/dashboard/settings" },
+        { key: "shifts", label: "Devices", href: "/dashboard/shifts" },
+        { key: "team", label: "Team", href: "/dashboard/team" },
+      ]} />
+      <div className="span12">{content}</div>
     </div>;
   }
   return failure ? <DashboardDataError message={failure} transferSaved={transferSaved} /> : content;
@@ -158,6 +164,27 @@ export default async function DashboardScreen({
     }
   }
   const params = await searchParams;
+  if (section === "shifts" && params.device) redirect("/dashboard/shifts");
+  const confirmerDevicesResult = (actor.role === "confirmer" || actor.role === "company_admin") && actor.company_id
+    ? await supabase.from("devices").select("id,name").eq("company_id", actor.company_id).eq("active", true).order("name")
+    : null;
+  if (confirmerDevicesResult?.error) throw confirmerDevicesResult.error;
+  const confirmerDevices = (confirmerDevicesResult?.data ?? []) as { id: string; name: string }[];
+  const cashierAssignmentsResult = actor.role === "cashier"
+    ? await supabase.from("device_shift_assignments").select("device_id").eq("cashier_id", actor.id) : null;
+  if (cashierAssignmentsResult?.error) throw cashierAssignmentsResult.error;
+  const cashierDeviceIds = [...new Set((cashierAssignmentsResult?.data ?? []).map((item) => item.device_id))];
+  const cashierDevicesResult = actor.role === "cashier" && cashierDeviceIds.length
+    ? await supabase.from("devices").select("id,name").in("id", cashierDeviceIds).order("name") : null;
+  if (cashierDevicesResult?.error) throw cashierDevicesResult.error;
+  const cashierDevices = (cashierDevicesResult?.data ?? []) as { id: string; name: string }[];
+  const sidebarDevices = actor.role === "cashier" ? cashierDevices : confirmerDevices;
+  const selectedDevice = section === "overview" && params.device
+    ? sidebarDevices.find((item) => item.id === params.device) : undefined;
+  if (section === "overview" && params.device && !selectedDevice && actor.role !== "platform_admin") notFound();
+  if (actor.role === "cashier" && section === "overview" && !params.device && !params.record && !params.assignment && cashierDevices.length) redirect(`/dashboard?device=${cashierDevices[0].id}`);
+  if (actor.role === "cashier" && section === "activity") redirect("/dashboard");
+  if (actor.role === "company_admin" && (section === "operations" || section === "activity" || section === "cashiers" || section === "reconciliation")) redirect("/dashboard");
   if (section === "operations" && params.tab === "shifts") {
     const query = new URLSearchParams();
     if (params.date) query.set("date", params.date);
@@ -169,7 +196,7 @@ export default async function DashboardScreen({
   const roleDate = (actor.role === "confirmer" || actor.role === "cashier") && company
     ? cookieDate && /^\d{4}-\d{2}-\d{2}$/.test(cookieDate) && Number.isFinite(Date.parse(`${cookieDate}T12:00:00Z`)) && new Date(`${cookieDate}T12:00:00Z`).toISOString().slice(0, 10) === cookieDate ? cookieDate : businessToday(company.timezone)
     : null;
-  const operationsDate = section === "operations" && company
+  const operationsDate = section === "operations" && company && params.date
     ? (/^\d{4}-\d{2}-\d{2}$/.test(params.date ?? "") ? params.date! : businessToday(company.timezone))
     : null;
   const headerDate = operationsDate ?? roleDate;
@@ -178,19 +205,20 @@ export default async function DashboardScreen({
       ? section === "activity" ? "Platform activity" : "Platform overview"
       : actor.role === "company_admin"
         ? {
-            overview: "Company overview",
-            cashiers: "Cashiers",
-            operations: "Transfers",
-            shifts: "Shifts",
+            overview: selectedDevice?.name ?? "Confirmer report",
+            cashiers: "Daily reports",
+            reconciliation: "Reconciliation",
+            operations: "Recent records",
+            shifts: "Devices",
             team: "Team and access",
-            settings: "Settings and exports",
+            settings: "Settings",
             activity: "Activity history",
             profile: "Your profile",
             history: "Shift history",
           }[section]
         : actor.role === "confirmer"
-          ? section === "activity" ? "Activity history" : "Confirmer workspace"
-          : section === "activity" ? "Activity history" : section === "history" ? "Shift history" : "My shift";
+          ? section === "activity" ? "Activity history" : selectedDevice?.name ?? "To boss"
+          : section === "history" ? "Shift history" : selectedDevice?.name ?? "My shift";
   return (
     <DashboardShell
       header={<>
@@ -203,11 +231,8 @@ export default async function DashboardScreen({
           <div className="dashboard-header-actions">
           {roleDate && (actor.role === "confirmer" || actor.role === "cashier") && <RoleDatePicker key={`${actor.role}:${roleDate}`} date={roleDate} role={actor.role} />}
           <DashboardRefresh />
-          <form action={signOut}>
-            <button className="dashboard-signout" type="submit" aria-label="Sign out">
-              <LogOut size={16} aria-hidden="true" />
-              <small>Sign out</small>
-            </button>
+          <form action={signOut} data-managed-submit>
+            <SignOutButton />
           </form>
           </div>
       </>}
@@ -216,54 +241,40 @@ export default async function DashboardScreen({
         <Image className="brand-symbol" src="/brand/e-dollar-mark.png" alt="" width={56} height={56} priority />
       </Link>}
       navigation={<>
-          <Link
-            className={`sidebar-link${section === "overview" ? " active" : ""}`}
+          {(actor.role !== "cashier" || !cashierDevices.length) && <Link
+            className={`sidebar-link${(section === "overview" && !selectedDevice) || (actor.role === "company_admin" && section === "cashiers") ? " active" : ""}`}
             href="/dashboard"
           >
-            <LayoutDashboard size={19} /><span className="sidebar-link-label">{actor.role === "cashier" ? "My shift" : "Overview"}</span>
-          </Link>
+            <LayoutDashboard size={19} /><span className="sidebar-link-label">{actor.role === "cashier" ? "My shift" : actor.role === "company_admin" ? "Confirmer report" : actor.role === "confirmer" ? "To boss" : "Overview"}</span>
+          </Link>}
+          {(actor.role === "confirmer" || actor.role === "company_admin" || actor.role === "cashier") && sidebarDevices.map((item) => <Link
+            key={item.id}
+            className={`sidebar-link${selectedDevice?.id === item.id ? " active" : ""}`}
+            href={`/dashboard?device=${item.id}`}
+          ><Monitor size={19} /><span className="sidebar-link-label">{item.name}</span></Link>)}
           {actor.role === "cashier" && <Link className={`sidebar-link${section === "history" ? " active" : ""}`} href="/dashboard/history"><History size={19} /><span className="sidebar-link-label">History</span></Link>}
           {actor.role === "company_admin" && (
             <>
               <Link
-                className={`sidebar-link${section === "cashiers" ? " active" : ""}`}
-                href="/dashboard/cashiers"
-              >
-                <UsersRound size={19} /><span className="sidebar-link-label">Cashiers</span>
-              </Link>
-              <Link className={`sidebar-link${section === "shifts" ? " active" : ""}`} href="/dashboard/shifts"><Monitor size={19} /><span className="sidebar-link-label">Shifts</span></Link>
-              <Link
-                className={`sidebar-link${section === "operations" ? " active" : ""}`}
-                href="/dashboard/operations"
-              >
-                <ArrowLeftRight size={19} /><span className="sidebar-link-label">Transfers</span>
-              </Link>
-              <Link
-                className={`sidebar-link${section === "team" ? " active" : ""}`}
-                href="/dashboard/team"
-              >
-                <UsersRound size={19} /><span className="sidebar-link-label">Team</span>
-              </Link>
-              <Link
-                className={`sidebar-link${section === "settings" ? " active" : ""}`}
+                className={`sidebar-link${["settings", "shifts", "team"].includes(section) ? " active" : ""}`}
                 href="/dashboard/settings"
               >
                 <Settings2 size={19} /><span className="sidebar-link-label">Settings</span>
               </Link>
             </>
           )}
-          <Link
+          <details className="sidebar-more" open={section === "activity" || section === "profile"}><summary>More</summary>{actor.role !== "company_admin" && actor.role !== "cashier" && <Link
             className={`sidebar-link${section === "activity" ? " active" : ""}`}
             href="/dashboard/activity"
           >
             <History size={19} /><span className="sidebar-link-label">Activity</span>
-          </Link>
+          </Link>}
           <Link
             className={`sidebar-link${section === "profile" ? " active" : ""}`}
             href="/dashboard/profile"
           >
             <UserRound size={19} /><span className="sidebar-link-label">Profile</span>
-          </Link>
+          </Link></details>
         </>}
       footer={<Link className="sidebar-footer profile-shortcut" href="/dashboard/profile" aria-label="View your profile">
           <span className="avatar">
@@ -282,7 +293,6 @@ export default async function DashboardScreen({
         <DashboardPanels shift={params.shift} testDate={roleDate ?? undefined} transferSaved={Boolean(params.success && /^[0-9a-f-]{36}$/i.test(params.allocation_saved ?? ""))}
             record={params.record}
             assignment={params.assignment}
-            step={params.step}
             direction={params.direction}
             device={params.device}
             supabase={supabase}

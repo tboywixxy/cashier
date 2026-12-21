@@ -1,0 +1,47 @@
+"use client";
+
+import { useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { recordStaffDailyMoney } from "@/app/actions";
+import { AmountInput } from "@/components/amount-input";
+import { balanceCurrencySymbol, formatBalanceAmount } from "@/lib/amount-format";
+import styles from "./confirmer.module.css";
+
+export function CashierReportCells({ received, remaining, typeName, typeId, shiftId, day, returnTo, editable }: {
+  received?: string; remaining?: string; typeName: string; typeId: string; shiftId: string; day: string; returnTo: string; editable: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const saveRequested = useRef(false);
+  const id = useId();
+  const symbol = balanceCurrencySymbol(typeName);
+  function openEditor(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.currentTarget.blur();
+    window.requestAnimationFrame(() => setEditing(true));
+  }
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    if (!saveRequested.current) event.preventDefault();
+    saveRequested.current = false;
+  }
+  function save() {
+    saveRequested.current = true;
+    formRef.current?.requestSubmit();
+    saveRequested.current = false;
+  }
+  return <>
+    <td>{editing ? <form ref={formRef} id={id} action={recordStaffDailyMoney} data-managed-submit onSubmit={onSubmit}>
+      <input type="hidden" name="shift_id" value={shiftId} />
+      <input type="hidden" name="business_date" value={day} />
+      <input type="hidden" name="balance_type_id" value={typeId} />
+      <input type="hidden" name="return_to" value={returnTo} />
+      <label className="sr-only" htmlFor={`${id}-received`}>Received from confirmer ({symbol})</label>
+      <AmountInput id={`${id}-received`} name="received" min="0" required defaultValue={received} placeholder="0" />
+    </form> : received === undefined ? "—" : formatBalanceAmount(received, typeName)}</td>
+    <td>{editing ? <>
+      <label className="sr-only" htmlFor={`${id}-remaining`}>Money left after shift ({symbol})</label>
+      <AmountInput id={`${id}-remaining`} name="remaining" form={id} min="0" required defaultValue={remaining} className={styles.inlineInput} placeholder="0" />
+    </> : remaining === undefined ? "—" : formatBalanceAmount(remaining, typeName)}</td>
+    <td>{editable && (editing ? <button type="button" className={styles.reportAction} onClick={save}>Save</button>
+      : <button type="button" className={styles.reportAction} onClick={openEditor}>{received === undefined ? "Add" : "Edit"}</button>)}</td>
+  </>;
+}

@@ -26,7 +26,8 @@ export function DeleteAccountButton({ kind, targetId, pending }: { kind: "staff"
 
   const company = kind === "company";
   return <>
-    <button type="button" className="textbtn danger-text" disabled={loading} onClick={open}>
+    <button type="button" className="textbtn danger-text" disabled={loading} aria-busy={loading} onClick={open}>
+      {loading && <span className="button-spinner" aria-hidden="true" />}
       {loading ? "Loading deletion…" : pending ? "Continue deletion" : company ? "Delete company and team" : "Delete account"}
     </button>
     {error && <p className="form-warning" role="alert">{error}</p>}

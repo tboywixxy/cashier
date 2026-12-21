@@ -5,6 +5,12 @@ export function ungroupAmount(value) {
   return /^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(value) ? value.replaceAll(',', '') : value;
 }
 
+/** Return a numeric draft, or reject text and unsupported notation. */
+export function numericAmountEntry(value) {
+  const raw = value.replaceAll(',', '');
+  return /^\d*(?:\.\d{0,2})?$/.test(raw) ? raw : null;
+}
+
 export function amountLimitError(value, min, max) {
   if (!value) return '';
   if (/[-−]/.test(value)) return 'Negative amounts are not allowed.';

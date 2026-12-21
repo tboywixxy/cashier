@@ -5,7 +5,7 @@ import { correctAmount, resolveAllocationProblem } from "@/app/actions";
 import { AmountInput } from "@/components/amount-input";
 import { SubmitButton } from "@/components/submit-button";
 import { cents } from "@/lib/money.mjs";
-import { formatAmount } from "@/lib/amount-format";
+import { amountInputValue, formatAmount } from "@/lib/amount-format";
 
 export function AmountCorrectionForm({ kind, id, current, max, available, returnTo, responseId }: {
   kind: string;
@@ -16,7 +16,7 @@ export function AmountCorrectionForm({ kind, id, current, max, available, return
   returnTo?: string;
   responseId?: string;
 }) {
-  const [next, setNext] = useState(current);
+  const [next, setNext] = useState(() => amountInputValue(current));
   let changed = false;
   try { changed = cents(next) !== cents(current) && cents(next) > BigInt(0); }
   catch { /* Wait for a complete amount. */ }

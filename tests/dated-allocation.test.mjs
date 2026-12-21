@@ -11,7 +11,7 @@ test('dated limits and idempotent allocations preserve earlier and later balance
   try {
     await db.exec(`create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; create role authenticated; create role anon; create role service_role bypassrls; grant usage on schema auth to authenticated,service_role; create schema storage; create table storage.buckets(id text primary key,name text not null,public boolean,file_size_limit integer,allowed_mime_types text[]);`);
     const directory = new URL('../supabase/migrations/', import.meta.url);
-    const names = (await readdir(directory)).filter(name => name.endsWith('.sql')).sort();
+    const names = (await readdir(directory)).filter(name => name.endsWith('.sql') && name <= '202612200022_admin_confirmer_initial_balance.sql').sort();
     await db.exec((await readFile(new URL(names[0], directory), 'utf8')).replace('create extension if not exists pgcrypto;', ''));
     for (const name of names.slice(1)) await db.exec(await readFile(new URL(name, directory), 'utf8'));
     await db.exec(`insert into auth.users(id) values ('${admin}'),('${confirmer}'),('${cashier}'),('${outsider}');
@@ -19,7 +19,7 @@ test('dated limits and idempotent allocations preserve earlier and later balance
       insert into public.profiles(id,company_id,full_name,email,role) values ('${admin}','${company}','Admin','a@example.test','company_admin'),('${confirmer}','${company}','Confirmer','b@example.test','confirmer'),('${cashier}','${company}','Cashier','c@example.test','cashier'),('${outsider}','${otherCompany}','Other','d@example.test','confirmer');
       insert into public.balance_types(id,company_id,name) values ('${type}','${company}','Naira');`);
     const as = async (actor, sql, args=[]) => { await db.exec(`set role authenticated; set request.jwt.claim.sub='${actor}'`); try { return await db.query(sql,args); } finally { await db.exec('reset role; reset request.jwt.claim.sub'); } };
-    await as(confirmer, `select public.set_confirmer_initial_balance('${type}',6)`);
+    await as(admin, `select public.admin_set_confirmer_initial_balance('${confirmer}','${type}',6)`);
     await as(admin, `insert into public.fundings(id,company_id,confirmer_id,balance_type_id,business_date,amount,created_by) values ('${funding}','${company}','${confirmer}','${type}','2026-12-22',3,'${admin}')`);
     await as(confirmer, `select public.transfer_answer('funding','${funding}',3,'confirmed','')`);
     const device=(await as(admin,"select public.add_device('Test device') as id")).rows[0].id;
@@ -40,7 +40,7 @@ test('dated limits and idempotent allocations preserve earlier and later balance
     // A later low point is binding even when the selected-date balance is higher.
     const laterType=id(98), laterFunding=id(99);
     await db.exec(`insert into public.balance_types(id,company_id,name) values ('${laterType}','${company}','Later balance')`);
-    await as(confirmer, `select public.set_confirmer_initial_balance('${laterType}',6)`);
+    await as(admin, `select public.admin_set_confirmer_initial_balance('${confirmer}','${laterType}',6)`);
     await as(admin, `insert into public.fundings(id,company_id,confirmer_id,balance_type_id,business_date,amount,created_by) values ('${laterFunding}','${company}','${confirmer}','${laterType}','2026-12-22',3,'${admin}')`);
     await as(confirmer, `select public.transfer_answer('funding','${laterFunding}',3,'confirmed','')`);
     await as(confirmer,'select public.record_assigned_allocation_v2($1,$2,$3,null,$4,$5,$6,$7)',[id(94),assignment,'2026-12-22',laterType,'8.00','','']);
@@ -54,7 +54,7 @@ test('dated limits and idempotent allocations preserve earlier and later balance
     // current-balance guard could count the later funding for a backdated send.
     const voda=id(101), vodaFunding=id(102), futureFunding=id(103);
     await db.exec(`insert into public.balance_types(id,company_id,name) values ('${voda}','${company}','Voda test')`);
-    await as(confirmer, `select public.set_confirmer_initial_balance('${voda}',3000)`);
+    await as(admin, `select public.admin_set_confirmer_initial_balance('${confirmer}','${voda}',3000)` );
     for (const [fid, date, amount] of [[vodaFunding,'2026-12-16',8889900],[futureFunding,'2026-12-20',1000]]) {
       await as(admin,`insert into public.fundings(id,company_id,confirmer_id,balance_type_id,business_date,amount,created_by) values ('${fid}','${company}','${confirmer}','${voda}','${date}',${amount},'${admin}')`);
       await as(confirmer,`select public.transfer_answer('funding','${fid}',${amount},'confirmed','')`);

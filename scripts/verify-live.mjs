@@ -158,7 +158,7 @@ assert.equal(
   "cashier cannot see funding",
 );
 
-check(await confirmerA.client.rpc("set_confirmer_initial_balance", { p_type: typeA, p_amount: "0.00" }));
+check(await adminA.client.rpc("admin_set_confirmer_initial_balance", { p_confirmer: confirmerA.id, p_type: typeA, p_amount: "0.00" }));
 const beforeReceipt = check(await confirmerA.client.rpc("confirmer_available")).find((item) => item.balance_type_id === typeA);
 assert.equal(beforeReceipt.available, "0.00", "pending funding is not available");
 check(await confirmerA.client.rpc("transfer_answer", { p_kind: "funding", p_id: funding, p_amount: "100.00", p_status: "confirmed", p_reason: "" }));
@@ -306,7 +306,7 @@ assert.equal(
 // Exercise two independent transactions against one available balance. This script
 // is restricted above to an explicitly enabled local Supabase instance.
 const concurrencyType = check(await root.from("balance_types").insert({ company_id: a, name: `Concurrent test ${suffix}` }).select("id").single()).id;
-check(await confirmerA.client.rpc("set_confirmer_initial_balance", { p_type: concurrencyType, p_amount: "100.00" }));
+check(await adminA.client.rpc("admin_set_confirmer_initial_balance", { p_confirmer: confirmerA.id, p_type: concurrencyType, p_amount: "100.00" }));
 const competingAllocation = () => confirmerA.client.rpc("record_assigned_allocation_v2", {
   p_request: randomUUID(), p_assignment: assignment, p_date: "2026-12-17", p_sent_local: null,
   p_type: concurrencyType, p_amount: "60.00", p_reference: "CONCURRENT-TEST", p_notes: "Isolated local test",

@@ -9,6 +9,8 @@ export function PasswordInput({
   label,
   autoComplete,
   minLength,
+  maxLength,
+  required = true,
   placeholder,
   recoveryLink,
 }: {
@@ -17,6 +19,8 @@ export function PasswordInput({
   label: string;
   autoComplete: "current-password" | "new-password";
   minLength?: number;
+  maxLength?: number;
+  required?: boolean;
   placeholder?: string;
   recoveryLink?: React.ReactNode;
 }) {
@@ -41,7 +45,8 @@ export function PasswordInput({
           type={visible ? "text" : "password"}
           autoComplete={autoComplete}
           minLength={minLength}
-          required
+          maxLength={maxLength}
+          required={required}
         />
         <button
           type="button"
