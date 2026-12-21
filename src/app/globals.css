@@ -289,6 +289,10 @@ p {
 }
 .dashboard-intro-meta { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dashboard-intro-role { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .75rem; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
+.cashier-shift-selector { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.cashier-selector-field { display: grid; gap: 5px; flex: 1 1 200px; min-width: 0; }
+.cashier-selector-field span { font-size: .8rem; font-weight: 600; color: #59677c; }
+.cashier-selector-loading { display: inline-flex; align-items: center; gap: 7px; font-size: .84rem; color: var(--muted); padding-bottom: 10px; }
 .app-toast {
   position: fixed;
   z-index: 1000;

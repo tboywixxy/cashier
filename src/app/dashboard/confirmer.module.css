@@ -58,7 +58,7 @@
   text-align: left;
   font-size: .91rem;
 }
-.report th:last-child { width: 112px; }
+.report th:last-child { width: 168px; }
 
 .panel :is(th, td) {
   padding: 10px var(--gutter);
@@ -192,7 +192,7 @@
   .panel { --gutter: 16px; }
   .switcher { gap: 16px; }
   .switcher button { font-size: .85rem; }
-  .report th:last-child { width: 140px; }
+  .report th:last-child { width: 156px; }
   .toolbar > button { font-size: .87rem; padding-inline: 12px; }
 }
 

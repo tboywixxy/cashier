@@ -5,10 +5,10 @@ export type Person = { id: string; full_name: string; role: string; active: bool
 export type Transfer = {
   id: string; balance_type_id: string; amount: string; created_by: string;
   created_at: string; business_date: string; period?: string;
-  confirmer_id?: string; cashier_id?: string; device_shift_id?: string | null;
+  confirmer_id?: string; cashier_id?: string | null; device_shift_id?: string | null;
   reference?: string | null; notes?: string | null;
 };
-export type Shift = { id: string; device_id: string; cashier_id: string; period: string; status: string };
+export type Shift = { id: string; device_id: string; cashier_id: string | null; period: string; status: string };
 export type MoneyReport = { actor_id: string; shift_id: string | null; period: string; balance_type_id: string; opening?: string | null; received: string; remaining: string; spent?: string | null; reported_at: string };
 export type Wallet = { shift_id: string; balance_type_id: string; opening: string | null; received: string; last_wallet: string | null };
 export type Comparison = {
@@ -60,13 +60,14 @@ export function buildReconciliation(input: ReconciliationInput): Comparison[] {
     const sender = row("confirmer", allocation.created_by, period, allocation.balance_type_id);
     sender.outgoing.push(allocation);
     if (excluded.has(allocation.id)) sender.issues.push("Outgoing records include an exclusion; review the reported balance.");
-    const recipient = row("cashier", allocation.cashier_id!, period, allocation.balance_type_id, shift, allocation.device_shift_id ?? "unassigned");
+    const recipientId = shift?.cashier_id ?? allocation.cashier_id ?? "unclaimed";
+    const recipient = row("cashier", recipientId, period, allocation.balance_type_id, shift, allocation.device_shift_id ?? "unassigned");
     addTransfer(recipient, allocation);
-    if (!shift || shift.cashier_id !== allocation.cashier_id) recipient.issues.push("Transfer has no matching cashier shift. Check the original record.");
+    if (!shift || (allocation.cashier_id != null && shift.cashier_id !== allocation.cashier_id)) recipient.issues.push("Transfer has no matching cashier shift. Check the original record.");
   }
   for (const wallet of wallets) {
     const shift = shiftMap.get(wallet.shift_id);
-    if (shift) row("cashier", shift.cashier_id, shift.period, wallet.balance_type_id, shift);
+    if (shift) row("cashier", shift.cashier_id ?? "unclaimed", shift.period, wallet.balance_type_id, shift);
     else row("cashier", "unknown", "unknown", wallet.balance_type_id, undefined, wallet.shift_id).issues.push("Shift details unavailable.");
   }
   for (const report of reports) {

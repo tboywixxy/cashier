@@ -633,6 +633,24 @@ async function requireCompanyToday(
   }
 }
 
+export async function recordDeviceAllocation(form: FormData) {
+  await perform(async () => {
+    const { supabase, actor } = await requireActor(["confirmer"]);
+    const businessDate = date(form.get("business_date"));
+    await requireCompanyToday(supabase, actor.company_id, businessDate);
+    const period = required(form.get("period"), "Shift", 20);
+    if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    fail((await supabase.rpc("record_device_allocation", {
+      p_request: uuid(form.get("request_id"), "submission"),
+      p_device: uuid(form.get("device_id"), "device"),
+      p_period: period,
+      p_date: businessDate,
+      p_type: uuid(form.get("balance_type_id"), "balance type"),
+      p_amount: amount(form.get("amount")),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"), form.get("request_id"));
+}
+
 export async function recordAllocation(form: FormData) {
   await perform(async () => {
     const { supabase, actor } = await requireActor(["confirmer"]);
@@ -897,6 +915,21 @@ function deviceBalanceLines(form: FormData) {
   if (!ids.length || ids.length !== values.length || new Set(ids).size !== ids.length) throw new Error("Missing report amounts");
   return ids.map((balance_type_id, index) => ({ balance_type_id, amount: amount(values[index], true), reason: optional(reasons[index] ?? null, 500) }));
 }
+export async function startOpenCashierShift(form: FormData) {
+  await perform(async () => {
+    const { supabase, actor } = await requireActor(["cashier"]);
+    const businessDate = date(form.get("business_date"));
+    await requireCompanyToday(supabase, actor.company_id, businessDate);
+    const period = required(form.get("period"), "Shift", 20);
+    if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    fail((await supabase.rpc("start_open_cashier_shift", {
+      p_device: uuid(form.get("device_id"), "device"),
+      p_period: period,
+      p_date: businessDate,
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
 export async function startSimpleCashierShift(form: FormData) {
   await perform(async () => {
     const { supabase, actor } = await requireActor(["cashier"]);

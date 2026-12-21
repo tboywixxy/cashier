@@ -54,7 +54,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
   }
   const rows = buildReconciliation({ fundings, allocations, shifts, reports, wallets, corrections, excluded })
     .filter((row) => period === "all" || row.period === period || row.period === "unknown");
-  const personName = (id: string) => people.find((person) => person.id === id)?.full_name ?? "Unknown team member";
+  const personName = (id: string) => id === "unclaimed" ? "Name" : (people.find((person) => person.id === id)?.full_name ?? "Unknown team member");
   const typeName = (id: string) => types.find((type) => type.id === id)?.name ?? "Unknown money type";
   const show = (amount: bigint, id: string) => formatBalanceAmount(decimal(amount), typeName(id));
   const periodName = (value: string) => value === "unknown" ? "Unknown shift" : shiftDisplayLabel(value);
@@ -91,7 +91,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
           <tbody>{entries.length ? entries.map((row) => {
             const name = typeName(row.typeId);
             const outgoingTotal = row.outgoing.filter((entry) => !excluded.has(entry.id)).reduce((total, entry) => total + cents(corrections.get(entry.id) ?? entry.amount), BigInt(0));
-            const canEdit = (row.period === "morning" || row.period === "night") && (stage === "confirmer" || !!row.shift);
+            const canEdit = (row.period === "morning" || row.period === "night") && (stage === "confirmer" || (!!row.shift && !!row.shift.cashier_id));
             return <tr key={row.key}>
               <th scope="row">{personName(row.personId)}{row.shift && <small>{devices.find((device) => device.id === row.shift?.device_id)?.name ?? "Unknown device"}</small>}</th>
               <td className={styles.shiftCell}>{periodName(row.period)}</td>

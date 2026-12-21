@@ -167,5 +167,17 @@ test('new transfers count immediately and save sender-entered before and after b
     assert.deepEqual(adminEditedCashier,{opening:'6.00',received:'2.00',spent:'1.50',remaining:'6.50'});
     assert.equal((await as(admin,'select actual_closing from public.device_shift_balances where shift_id=$1 and balance_type_id=$2',[customShift,customType])).rows[0].actual_closing,'6.50');
     assert.equal((await as(admin,'select amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,device3,customType])).rows[0].amount,'2.00');
+    // Unassigned (open) device shifts: confirmer sends to any device before a cashier claims it, then cashier claims & submits.
+    const openDevice = (await as(admin,"select public.add_device('Open Device') as id")).rows[0].id;
+    await as(confirmer,'select public.record_device_allocation($1,$2,$3,$4,$5,$6)',[id(105),openDevice,'night',today,type,'25']);
+    const unclaimedRow = (await as(admin,'select cashier_id,amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,openDevice,type])).rows[0];
+    assert.deepEqual(unclaimedRow,{cashier_id:null,amount:'25.00'});
+    const openShiftId = (await as(cashier,'select public.start_open_cashier_shift($1,$2,$3) as id',[openDevice,'night',today])).rows[0].id;
+    assert.ok(openShiftId);
+    const claimedRow = (await as(admin,'select cashier_id,amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,openDevice,type])).rows[0];
+    assert.deepEqual(claimedRow,{cashier_id:cashier,amount:'25.00'});
+    const secondCashier = id(106);
+    await db.exec(`insert into auth.users(id) values ('${secondCashier}'); insert into public.profiles(id,company_id,full_name,email,role) values ('${secondCashier}','${company}','Second Cashier','cashier2@example.test','cashier');`);
+    await assert.rejects(as(secondCashier,'select public.start_open_cashier_shift($1,$2,$3)',[openDevice,'night',today]),/already been claimed/);
   } finally { await db.close(); }
 });

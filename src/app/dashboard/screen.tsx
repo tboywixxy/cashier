@@ -182,7 +182,6 @@ export default async function DashboardScreen({
   const selectedDevice = section === "overview" && params.device
     ? sidebarDevices.find((item) => item.id === params.device) : undefined;
   if (section === "overview" && params.device && !selectedDevice && actor.role !== "platform_admin") notFound();
-  if (actor.role === "cashier" && section === "overview" && !params.device && !params.record && !params.assignment && cashierDevices.length) redirect(`/dashboard?device=${cashierDevices[0].id}`);
   if (actor.role === "cashier" && section === "activity") redirect("/dashboard");
   if (actor.role === "company_admin" && (section === "operations" || section === "activity" || section === "cashiers" || section === "reconciliation")) redirect("/dashboard");
   if (section === "operations" && params.tab === "shifts") {
@@ -254,13 +253,13 @@ export default async function DashboardScreen({
         <Image className="brand-symbol" src="/brand/e-dollar-mark.png" alt="" width={56} height={56} priority />
       </Link>}
       navigation={<>
-          {(actor.role !== "cashier" || !cashierDevices.length) && <Link
-            className={`sidebar-link${(section === "overview" && !selectedDevice) || (actor.role === "company_admin" && section === "cashiers") ? " active" : ""}`}
+          <Link
+            className={`sidebar-link${(section === "overview" && (actor.role === "cashier" || !selectedDevice)) || (actor.role === "company_admin" && section === "cashiers") ? " active" : ""}`}
             href="/dashboard"
           >
             <LayoutDashboard size={19} /><span className="sidebar-link-label">{actor.role === "cashier" ? "My shift" : actor.role === "company_admin" ? "Confirmer report" : actor.role === "confirmer" ? "To boss" : "Overview"}</span>
-          </Link>}
-          {(actor.role === "confirmer" || actor.role === "company_admin" || actor.role === "cashier") && sidebarDevices.map((item) => <Link
+          </Link>
+          {(actor.role === "confirmer" || actor.role === "company_admin") && sidebarDevices.map((item) => <Link
             key={item.id}
             className={`sidebar-link${selectedDevice?.id === item.id ? " active" : ""}`}
             href={`/dashboard?device=${item.id}`}
