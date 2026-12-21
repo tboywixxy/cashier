@@ -165,20 +165,11 @@ export default async function DashboardScreen({
   }
   const params = await searchParams;
   if (section === "shifts" && params.device) redirect("/dashboard/shifts");
-  const confirmerDevicesResult = (actor.role === "confirmer" || actor.role === "company_admin") && actor.company_id
+  const companyDevicesResult = (actor.role === "confirmer" || actor.role === "company_admin" || actor.role === "cashier") && actor.company_id
     ? await supabase.from("devices").select("id,name").eq("company_id", actor.company_id).eq("active", true).order("name")
     : null;
-  if (confirmerDevicesResult?.error) throw confirmerDevicesResult.error;
-  const confirmerDevices = (confirmerDevicesResult?.data ?? []) as { id: string; name: string }[];
-  const cashierAssignmentsResult = actor.role === "cashier"
-    ? await supabase.from("device_shift_assignments").select("device_id").eq("cashier_id", actor.id) : null;
-  if (cashierAssignmentsResult?.error) throw cashierAssignmentsResult.error;
-  const cashierDeviceIds = [...new Set((cashierAssignmentsResult?.data ?? []).map((item) => item.device_id))];
-  const cashierDevicesResult = actor.role === "cashier" && cashierDeviceIds.length
-    ? await supabase.from("devices").select("id,name").in("id", cashierDeviceIds).order("name") : null;
-  if (cashierDevicesResult?.error) throw cashierDevicesResult.error;
-  const cashierDevices = (cashierDevicesResult?.data ?? []) as { id: string; name: string }[];
-  const sidebarDevices = actor.role === "cashier" ? cashierDevices : confirmerDevices;
+  if (companyDevicesResult?.error) throw companyDevicesResult.error;
+  const sidebarDevices = (companyDevicesResult?.data ?? []) as { id: string; name: string }[];
   const selectedDevice = section === "overview" && params.device
     ? sidebarDevices.find((item) => item.id === params.device) : undefined;
   if (section === "overview" && params.device && !selectedDevice && actor.role !== "platform_admin") notFound();
