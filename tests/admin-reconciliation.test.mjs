@@ -88,3 +88,30 @@ test("confirmer balance flags too much or too little money left even when receip
     assert.equal(row.status, expected === 0n ? "matched" : "difference");
   }
 });
+
+test("opening balance and cashier money spent calculate expected closing and flag mismatches", () => {
+  const confirmerRow = build({
+    fundings: [funding("f1", "c1", "10")],
+    allocations: [allocation("a1", "c1", "4")],
+    reports: [{ ...report("c1", "10"), opening: "5", remaining: "11" }],
+  }).find((entry) => entry.stage === "confirmer");
+  assert.equal(confirmerRow.expectedClosing, 1100n);
+  assert.equal(confirmerRow.balanceDifference, 0n);
+  assert.equal(confirmerRow.status, "matched");
+
+  const cashierMatched = build({
+    allocations: [allocation("a1", "c1", "12")],
+    reports: [{ ...report("cashier", "12", "s1"), opening: "10", spent: "3.5", remaining: "18.5" }],
+  }).find((entry) => entry.stage === "cashier");
+  assert.equal(cashierMatched.expectedClosing, 1850n);
+  assert.equal(cashierMatched.balanceDifference, 0n);
+  assert.equal(cashierMatched.status, "matched");
+
+  const cashierOdd = build({
+    allocations: [allocation("a1", "c1", "12")],
+    reports: [{ ...report("cashier", "12", "s1"), opening: "10", spent: "3.5", remaining: "8" }],
+  }).find((entry) => entry.stage === "cashier");
+  assert.equal(cashierOdd.expectedClosing, 1850n);
+  assert.equal(cashierOdd.balanceDifference, 1050n);
+  assert.equal(cashierOdd.status, "difference");
+});

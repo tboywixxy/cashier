@@ -618,13 +618,30 @@ export async function recordReceipt(form: FormData) {
     );
   }, dashboardDestination(form.get("return_to"), "/dashboard?tab=funding"));
 }
+async function requireCompanyToday(
+  supabase: Awaited<ReturnType<typeof requireActor>>["supabase"],
+  companyId: string | null,
+  requestedDate: string,
+) {
+  if (!companyId) throw new InputError("Company not found.");
+  const { data: company, error } = await supabase.from("companies").select("timezone").eq("id", companyId).single();
+  fail(error);
+  if (!company || requestedDate !== businessToday(company.timezone)) {
+    throw new InputError(requestedDate > businessToday(company?.timezone ?? "Africa/Lagos")
+      ? "You can't edit a future date."
+      : "Past records are read-only. Contact your admin if an update is needed.");
+  }
+}
+
 export async function recordAllocation(form: FormData) {
   await perform(async () => {
-    const { supabase } = await requireActor(["confirmer"]);
+    const { supabase, actor } = await requireActor(["confirmer"]);
+    const businessDate = date(form.get("business_date"));
+    await requireCompanyToday(supabase, actor.company_id, businessDate);
     fail((await supabase.rpc("record_simple_allocation", {
       p_request: uuid(form.get("request_id"), "submission"),
       p_assignment: uuid(form.get("device_shift_assignment_id"), "shift assignment"),
-      p_date: date(form.get("business_date")),
+      p_date: businessDate,
       p_type: uuid(form.get("balance_type_id"), "balance type"),
       p_amount: amount(form.get("amount")),
       p_before: null,
@@ -636,11 +653,13 @@ export async function correctOwnAllocation(form: FormData) {
   await perform(async () => {
     const { supabase, actor } = await requireActor(["confirmer"]);
     const targetId = uuid(form.get("allocation_id"), "allocation");
+    const businessDate = date(form.get("business_date"));
+    await requireCompanyToday(supabase, actor.company_id, businessDate);
     const { data: entry, error } = await supabase.from("allocations_app")
       .select("id,company_id,created_by,business_date")
       .eq("id", targetId).maybeSingle();
     fail(error);
-    if (!entry || entry.company_id !== actor.company_id || entry.created_by !== actor.id || entry.business_date !== date(form.get("business_date"))) {
+    if (!entry || entry.company_id !== actor.company_id || entry.created_by !== actor.id || entry.business_date !== businessDate) {
       throw new InputError("This sent amount cannot be edited.");
     }
     fail((await supabase.from("corrections").insert({
@@ -880,10 +899,12 @@ function deviceBalanceLines(form: FormData) {
 }
 export async function startSimpleCashierShift(form: FormData) {
   await perform(async () => {
-    const { supabase } = await requireActor(["cashier"]);
+    const { supabase, actor } = await requireActor(["cashier"]);
+    const businessDate = date(form.get("business_date"));
+    await requireCompanyToday(supabase, actor.company_id, businessDate);
     fail((await supabase.rpc("start_cashier_shift_without_opening", {
       p_assignment: uuid(form.get("assignment_id"), "shift assignment"),
-      p_date: date(form.get("business_date")),
+      p_date: businessDate,
     })).error);
   }, dashboardDestination(form.get("return_to"), "/dashboard"));
 }
@@ -901,25 +922,56 @@ export async function recordCashierWallet(form: FormData) {
 export async function recordStaffDailyMoney(form: FormData) {
   await perform(async () => {
     const { supabase, actor } = await requireActor(["cashier", "confirmer"]);
+    const businessDate = date(form.get("business_date"));
+    await requireCompanyToday(supabase, actor.company_id, businessDate);
     const rawPeriod = optional(form.get("period"), 20) || "morning";
     if (actor.role === "confirmer" && !["morning", "night"].includes(rawPeriod)) {
       throw new InputError("Choose Morning or Night shift.");
     }
     fail((await supabase.rpc("record_staff_daily_money", {
-      p_date: date(form.get("business_date")),
+      p_date: businessDate,
       p_shift: actor.role === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
       p_type: uuid(form.get("balance_type_id"), "balance type"),
       p_received: amount(form.get("received"), true),
       p_remaining: amount(form.get("remaining"), true),
       p_period: rawPeriod,
+      p_spent: actor.role === "cashier" ? amount(form.get("spent"), true) : null,
+      p_opening: amount(form.get("opening"), true),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
+export async function adminEditStaffReport(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const stage = required(form.get("stage"), "Stage", 20);
+    if (stage !== "confirmer" && stage !== "cashier") throw new InputError("Invalid report type.");
+    const period = required(form.get("period"), "Shift", 20);
+    if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    fail((await supabase.rpc("admin_edit_staff_report", {
+      p_date: date(form.get("business_date")),
+      p_period: period,
+      p_person: uuid(form.get("person_id"), "team member"),
+      p_shift: stage === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
+      p_type: uuid(form.get("balance_type_id"), "balance type"),
+      p_opening: amount(form.get("opening"), true),
+      p_received: amount(form.get("received"), true),
+      p_remaining: amount(form.get("remaining"), true),
+      p_spent: stage === "cashier" ? amount(form.get("spent"), true) : null,
+      p_sent: amount(form.get("sent"), true),
     })).error);
   }, dashboardDestination(form.get("return_to"), "/dashboard"));
 }
 
 export async function finishSimpleCashierShift(form: FormData) {
   await perform(async () => {
-    const { supabase } = await requireActor(["cashier"]);
-    fail((await supabase.rpc("finish_simple_cashier_shift", { p_shift: uuid(form.get("shift_id"), "shift") })).error);
+    const { supabase, actor } = await requireActor(["cashier"]);
+    const shiftId = uuid(form.get("shift_id"), "shift");
+    const { data: shiftRow, error } = await supabase.from("device_shifts").select("business_date").eq("id", shiftId).maybeSingle();
+    fail(error);
+    if (!shiftRow) throw new InputError("This shift could not be found.");
+    await requireCompanyToday(supabase, actor.company_id, shiftRow.business_date);
+    fail((await supabase.rpc("finish_simple_cashier_shift", { p_shift: shiftId })).error);
   }, dashboardDestination(form.get("return_to"), "/dashboard"));
 }
 

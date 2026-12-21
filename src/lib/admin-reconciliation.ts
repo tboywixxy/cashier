@@ -9,12 +9,12 @@ export type Transfer = {
   reference?: string | null; notes?: string | null;
 };
 export type Shift = { id: string; device_id: string; cashier_id: string; period: string; status: string };
-export type MoneyReport = { actor_id: string; shift_id: string | null; period: string; balance_type_id: string; received: string; remaining: string; reported_at: string };
+export type MoneyReport = { actor_id: string; shift_id: string | null; period: string; balance_type_id: string; opening?: string | null; received: string; remaining: string; spent?: string | null; reported_at: string };
 export type Wallet = { shift_id: string; balance_type_id: string; opening: string | null; received: string; last_wallet: string | null };
 export type Comparison = {
   key: string; stage: "confirmer" | "cashier"; personId: string; period: string;
   typeId: string; shift?: Shift; sent: bigint; original: bigint;
-  report?: MoneyReport; difference: bigint | null; balanceDifference: bigint | null;
+  report?: MoneyReport; difference: bigint | null; expectedClosing: bigint | null; balanceDifference: bigint | null;
   transfers: Transfer[]; outgoing: Transfer[]; issues: string[];
   status: "difference" | "missing" | "review" | "matched";
 };
@@ -37,7 +37,7 @@ export function buildReconciliation(input: ReconciliationInput): Comparison[] {
     const key = JSON.stringify([stage, personId, period, typeId, shift?.id ?? orphanId ?? null]);
     let result = rows.get(key);
     if (!result) {
-      result = { key, stage, personId, period, typeId, shift, sent: BigInt(0), original: BigInt(0), difference: null, balanceDifference: null, transfers: [], outgoing: [], issues: [], status: "missing" };
+      result = { key, stage, personId, period, typeId, shift, sent: BigInt(0), original: BigInt(0), difference: null, expectedClosing: null, balanceDifference: null, transfers: [], outgoing: [], issues: [], status: "missing" };
       rows.set(key, result);
     }
     return result;
@@ -82,9 +82,17 @@ export function buildReconciliation(input: ReconciliationInput): Comparison[] {
     item.difference = item.report ? cents(item.report.received) - item.sent : null;
     const outgoing = item.outgoing.filter((entry) => !excluded.has(entry.id))
       .reduce((total, entry) => total + cents(corrections.get(entry.id) ?? entry.amount), BigInt(0));
-    item.balanceDifference = item.stage === "confirmer" && item.report
-      ? cents(item.report.received) - outgoing - cents(item.report.remaining)
-      : null;
+    if (item.stage === "confirmer" && item.report) {
+      const opening = item.report.opening != null ? cents(item.report.opening) : BigInt(0);
+      item.expectedClosing = opening + cents(item.report.received) - outgoing;
+      item.balanceDifference = item.expectedClosing - cents(item.report.remaining);
+    } else if (item.stage === "cashier" && item.report && item.report.opening != null && item.report.spent != null) {
+      item.expectedClosing = cents(item.report.opening) + item.sent - cents(item.report.spent);
+      item.balanceDifference = item.expectedClosing - cents(item.report.remaining);
+    } else {
+      item.expectedClosing = null;
+      item.balanceDifference = null;
+    }
     item.status = item.issues.length ? "review" : !item.report ? "missing" : item.difference !== BigInt(0) || item.balanceDifference !== null && item.balanceDifference !== BigInt(0) ? "difference" : "matched";
     return item;
   });

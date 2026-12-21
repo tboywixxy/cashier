@@ -45,6 +45,12 @@
 .progress progress::-webkit-progress-bar { background: var(--line); }
 .progress progress::-webkit-progress-value { background: var(--accent); }
 
+.tableScroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .report, .totals {
   width: 100%;
   border-collapse: collapse;
@@ -52,7 +58,7 @@
   text-align: left;
   font-size: .91rem;
 }
-.report th:last-child { width: 156px; }
+.report th:last-child { width: 112px; }
 
 .panel :is(th, td) {
   padding: 10px var(--gutter);
@@ -118,7 +124,7 @@
 }
 .inlineEdit { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .inlineEdit input { max-width: 130px; text-align: right; }
-.inlineEdit button { color: var(--accent); font-weight: 650; white-space: nowrap; }
+.inlineEdit button:not(.btn) { color: var(--accent); font-weight: 650; white-space: nowrap; }
 .sentCell { white-space: nowrap; }
 .dialog { text-align: left; font-weight: 400; font-size: 1rem; white-space: normal; }
 .dialog h2 { font-weight: 680; }
@@ -178,25 +184,29 @@
   .panel { --gutter: 16px; }
   .switcher { gap: 16px; }
   .switcher button { font-size: .85rem; }
-  .report th:last-child { width: 146px; }
+  .report th:last-child { width: 104px; }
   .toolbar > button { font-size: .87rem; padding-inline: 12px; }
+}
+
+@container (max-width: 720px) {
+  .report { min-width: 680px; }
+  .totals { min-width: 520px; }
 }
 
 /* The persistent sidebar can leave less space than the viewport suggests. */
 @container (max-width: 560px) {
-  .heading { padding-block: 14px; }
+  .heading { padding-block: 14px; flex-wrap: wrap; }
   .heading h2 { font-size: 1.05rem; }
   .progress { font-size: .76rem; gap: 6px; }
   .progress progress { width: 42px; }
-  .panel :is(th, td) { padding-inline: 6px; }
+  .panel :is(th, td) { padding-inline: 10px; }
   .panel :is(th, td):first-child { padding-left: var(--gutter); }
   .panel :is(th, td):last-child { padding-right: var(--gutter); }
   .panel thead th { font-size: .75rem; }
-  .report, .totals { font-size: .83rem; }
-  .report th:first-child { width: max(60px, 18%); }
-  .report th:last-child { width: 78px; }
-  .type > span, .reportAction svg, .extra { display: none; }
-  .reportAction { padding: 6px 8px; font-size: .8rem; min-width: 54px; }
+  .report, .totals { font-size: .84rem; }
+  .report th:first-child { width: 120px; }
+  .report th:last-child { width: 82px; }
+  .reportAction { padding: 6px 8px; font-size: .8rem; min-width: 58px; }
   .toolbar { flex-direction: column-reverse; align-items: stretch; padding-bottom: 0; gap: 4px; }
   .switcher { justify-content: space-between; gap: 5px; }
   .switcher button { font-size: clamp(.72rem, 3.7cqi, .875rem); }

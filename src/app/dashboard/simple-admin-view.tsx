@@ -10,7 +10,6 @@ import { businessToday, currentShiftPeriod, displayTime, shiftDisplayLabel, subs
 import { formatBalanceAmount } from "@/lib/amount-format";
 import { latestTransferCorrections } from "@/lib/latest-transfer-corrections";
 import { ReconciliationView } from "./reconciliation-view";
-import { AdminShiftBalances, type ReportedShiftBalance } from "./admin-shift-balances";
 import { isCreditedTransfer, transferEvents, transferState } from "@/lib/transfer-state";
 import type { Actor } from "@/lib/auth";
 import type { createClient } from "@/lib/supabase/server";
@@ -26,7 +25,7 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : businessToday(company.timezone);
   const historyDate = section === "operations" ? date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null : day;
   const shiftFilter = shift === "morning" || shift === "night" ? shift : section === "overview" ? currentShiftPeriod(company.timezone) : "all";
-  const [typeResult, peopleResult, shiftSummaryResult, fundingResult, allocationResult, shiftsResult, devicesResult, summaryResult, reportResult, totalsResult, balanceResult, confirmerAssignmentResult] = await Promise.all([
+  const [typeResult, peopleResult, shiftSummaryResult, fundingResult, allocationResult, shiftsResult, devicesResult, summaryResult, reportResult, totalsResult, confirmerAssignmentResult] = await Promise.all([
     supabase.from("balance_types").select("id,name,active").eq("company_id", actor.company_id).order("name"),
     supabase.from("profiles").select("id,full_name,role,active").eq("company_id", actor.company_id).order("full_name"),
     supabase.rpc("admin_confirmer_shift_summary", { p_date: day }),
@@ -37,10 +36,9 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
     supabase.rpc("simple_cashier_wallet_summary", { p_date: day, p_shift: null }),
     supabase.rpc("staff_daily_money_summary", { p_date: day, p_shift: null }),
     supabase.rpc("cashier_transfer_totals", { p_date: day }),
-    section === "overview" ? supabase.from("reported_shift_balances").select("actor_id,device_id,period,balance_type_id,opening_amount,closing_amount").eq("company_id", actor.company_id).eq("business_date", day) : Promise.resolve({ data: [], error: null }),
     supabase.from("confirmer_shift_assignments").select("confirmer_id,period").eq("company_id", actor.company_id),
   ]);
-  for (const result of [typeResult, peopleResult, shiftSummaryResult, fundingResult, allocationResult, shiftsResult, devicesResult, summaryResult, reportResult, totalsResult, balanceResult, confirmerAssignmentResult]) if (result.error) throw result.error;
+  for (const result of [typeResult, peopleResult, shiftSummaryResult, fundingResult, allocationResult, shiftsResult, devicesResult, summaryResult, reportResult, totalsResult, confirmerAssignmentResult]) if (result.error) throw result.error;
   const types = ((typeResult.data ?? []) as Type[]).filter((type) => type.active);
   const people = (peopleResult.data ?? []) as Person[];
   const confirmers = people.filter((person) => person.role === "confirmer" && person.active);
@@ -52,7 +50,7 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
   const shifts = (shiftsResult.data ?? []) as { id: string; device_id: string; cashier_id: string; period: string; status: string }[];
   const devices = (devicesResult.data ?? []) as { id: string; name: string }[];
   const summaries = (summaryResult.data ?? []) as { shift_id: string; balance_type_id: string; opening: string; received: string; last_wallet: string | null }[];
-  const reports = (reportResult.data ?? []) as { actor_id: string; shift_id: string | null; period: string; balance_type_id: string; received: string; remaining: string }[];
+  const reports = (reportResult.data ?? []) as { actor_id: string; shift_id: string | null; period: string; balance_type_id: string; opening: string | null; received: string; spent: string | null; remaining: string }[];
   const totals = ((totalsResult.data ?? []) as { confirmer_id: string; cashier_id: string; period: string; device_id: string | null; balance_type_id: string; amount: string }[]).filter((item) =>
     types.some((type) => type.id === item.balance_type_id)
     && (shiftFilter === "all" || (item.period ?? "morning") === shiftFilter),
@@ -103,7 +101,6 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
         { key: "night", label: "Night (5pm–8am)", href: `/dashboard?device=${deviceId}&shift=night&date=${day}` },
       ]} />
       <div className="span12">{await ReconciliationView({ supabase, actor, company, date: day, shift: shiftFilter, stage: "cashier", deviceId, showToolbar: false })}</div>
-      <AdminShiftBalances rows={(balanceResult.data ?? []) as ReportedShiftBalance[]} people={people} types={types} deviceId={deviceId} period={shiftFilter} />
     </div>;
   }
   const basePath = section === "overview" ? "/dashboard" : `/dashboard/${section}`;
@@ -153,13 +150,12 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
     ]} />}
     {section === "cashiers" && <DashboardTabs label="Daily reports" active={section} items={[{ key: "overview", label: "Confirmers", href: `/dashboard?date=${day}${shiftParam}` }, { key: "cashiers", label: "Cashiers", href: `/dashboard/cashiers?date=${day}${shiftParam}` }]} />}
     {section === "overview" && <div className="span12">{await ReconciliationView({ supabase, actor, company, date: day, shift: shiftFilter, stage: "confirmer", showToolbar: false })}</div>}
-    {section === "overview" && <AdminShiftBalances rows={(balanceResult.data ?? []) as ReportedShiftBalance[]} people={people} types={types} period={shiftFilter} bossSent={shiftSummaries} cashierSent={totals} />}
     {section === "cashiers" && <Card title="Confirmer reports by cashier" description="Amounts each confirmer reported sending to each cashier, separated by shift.">
       {totals.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Confirmer</th><th>Cashier</th><th>Shift</th><th>Money type</th><th>Reported sent</th></tr></thead><tbody>{totals.map((item) => <tr key={`${item.confirmer_id}:${item.cashier_id}:${item.period}:${item.device_id ?? ""}:${item.balance_type_id}`}><td>{nameOf(item.confirmer_id)}</td><td>{nameOf(item.cashier_id)}{deviceName(item.device_id) ? <span className="tiny"> · {deviceName(item.device_id)}</span> : null}</td><td><Badge tone={item.period === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(item.period)}</Badge></td><td>{typeName(item.balance_type_id)}</td><td>{formatBalanceAmount(item.amount, typeName(item.balance_type_id))}</td></tr>)}</tbody></table></div> : <Empty text="No amounts reported sent to cashiers for this day." />}
     </Card>}
     {section === "cashiers" && <details className="admin-report-breakdown span12"><summary>View confirmer reports by cashier</summary><Card title="Confirmer reports by cashier" description="Totals reported by confirmers for each cashier, separated by shift.">{totals.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Confirmer</th><th>Cashier</th><th>Shift</th><th>Money type</th><th>Reported sent</th></tr></thead><tbody>{totals.map((item) => <tr key={`${item.confirmer_id}:${item.cashier_id}:${item.period}:${item.device_id ?? ""}:${item.balance_type_id}`}><td>{nameOf(item.confirmer_id)}</td><td>{nameOf(item.cashier_id)}{deviceName(item.device_id) ? <span className="tiny"> · {deviceName(item.device_id)}</span> : null}</td><td><Badge tone={item.period === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(item.period)}</Badge></td><td>{typeName(item.balance_type_id)}</td><td>{formatBalanceAmount(item.amount, typeName(item.balance_type_id))}</td></tr>)}</tbody></table></div> : <Empty text="No amounts reported sent to cashiers for this day." />}</Card></details>}
-    {section === "cashiers" && <Card title="Cashier reports" description="Received and remaining amounts reported by each cashier after their shift.">
-      {cashierRows.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Cashier</th><th>Device</th><th>Shift</th><th>Money type</th><th>Confirmer reported sent</th><th>Cashier reported received</th><th>Money left</th></tr></thead><tbody>{cashierRows.map((row) => { const name = typeName(row.entry.balance_type_id); const report = reports.find((item) => item.shift_id === row.shift.id && item.balance_type_id === row.entry.balance_type_id); return <tr key={row.shift.id + row.entry.balance_type_id}><td>{nameOf(row.shift.cashier_id)}</td><td>{deviceName(row.shift.device_id) ?? "Device"}</td><td><Badge tone={row.shift.period === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(row.shift.period)}</Badge></td><td>{name}</td><td>{formatBalanceAmount(row.entry.received, name)}</td><td>{show(report?.received ?? null, name)}</td><td>{show(report?.remaining ?? row.entry.last_wallet, name)}</td></tr>; })}</tbody></table></div> : <Empty text="No cashier shift reports have been recorded for this day." />}
+    {section === "cashiers" && <Card title="Cashier reports" description="Opening, received, spent, and closing amounts reported by each cashier after their shift.">
+      {cashierRows.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Cashier</th><th>Device</th><th>Shift</th><th>Money type</th><th>Opening balance</th><th>Confirmer reported sent</th><th>Cashier reported received</th><th>Money spent</th><th>Closing balance</th></tr></thead><tbody>{cashierRows.map((row) => { const name = typeName(row.entry.balance_type_id); const report = reports.find((item) => item.shift_id === row.shift.id && item.balance_type_id === row.entry.balance_type_id); return <tr key={row.shift.id + row.entry.balance_type_id}><td>{nameOf(row.shift.cashier_id)}</td><td>{deviceName(row.shift.device_id) ?? "Device"}</td><td><Badge tone={row.shift.period === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(row.shift.period)}</Badge></td><td>{name}</td><td>{show(report?.opening ?? null, name)}</td><td>{formatBalanceAmount(row.entry.received, name)}</td><td>{show(report?.received ?? null, name)}</td><td>{show(report?.spent ?? null, name)}</td><td>{show(report?.remaining ?? row.entry.last_wallet, name)}</td></tr>; })}</tbody></table></div> : <Empty text="No cashier shift reports have been recorded for this day." />}
     </Card>}
     {section === "operations" && <Card title="Recent records" description={historyDate ? "Latest 100 boss notes and confirmer-to-cashier reports for the selected day." : "Latest 100 boss notes and confirmer-to-cashier reports across all dates."}>
       {recentRecords.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Date</th><th>Shift</th><th>Recorded by</th><th>For</th><th>Money type</th><th>Amount</th><th>When</th></tr></thead><tbody>{recentRecords.map((entry) => { const name = typeName(entry.balance_type_id); const entryPeriod = periodOfEntry(entry); return <tr key={entry.id}><td>{entry.business_date}</td><td><Badge tone={entryPeriod === "morning" ? "warn" : "neutral"}>{shiftDisplayLabel(entryPeriod)}</Badge></td><td>{nameOf(entry.created_by)}</td><td>{nameOf(entry.confirmer_id ?? entry.cashier_id)}</td><td>{name}</td><td>{formatBalanceAmount(effective(entry), name)}{!recipientCredited(entry) && <small> · Older entry not included in totals</small>}</td><td>{displayTime(entry.created_at, company.timezone)}</td></tr>; })}</tbody></table></div> : <Empty text="No records entered yet." />}

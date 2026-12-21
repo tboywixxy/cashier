@@ -1,0 +1,145 @@
+"use client";
+
+import { useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { adminEditStaffReport } from "@/app/actions";
+import { AmountInput } from "@/components/amount-input";
+import { balanceCurrencySymbol } from "@/lib/amount-format";
+import styles from "./reconciliation.module.css";
+
+export function AdminReportRow({
+  stage,
+  day,
+  period,
+  personId,
+  shiftId,
+  typeId,
+  typeName,
+  returnTo,
+  openingRaw,
+  openingDisplay,
+  sentRaw,
+  sentDisplay,
+  receivedRaw,
+  receivedDisplay,
+  outgoingDisplay,
+  spentRaw,
+  spentDisplay,
+  expectedDisplay,
+  remainingRaw,
+  remainingDisplay,
+  receiptClass,
+  balanceClass,
+  editable,
+}: {
+  stage: "confirmer" | "cashier";
+  day: string;
+  period: string;
+  personId: string;
+  shiftId?: string;
+  typeId: string;
+  typeName: string;
+  returnTo: string;
+  openingRaw?: string | null;
+  openingDisplay: string;
+  sentRaw: string;
+  sentDisplay: string;
+  receivedRaw?: string;
+  receivedDisplay: string;
+  outgoingDisplay?: string;
+  spentRaw?: string | null;
+  spentDisplay?: string;
+  expectedDisplay: string;
+  remainingRaw?: string;
+  remainingDisplay: string;
+  receiptClass: string;
+  balanceClass: string;
+  editable: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const saveRequested = useRef(false);
+  const id = useId();
+  const symbol = balanceCurrencySymbol(typeName);
+
+  function openEditor(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.currentTarget.blur();
+    window.requestAnimationFrame(() => setEditing(true));
+  }
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    if (!saveRequested.current) event.preventDefault();
+    saveRequested.current = false;
+  }
+  function save() {
+    saveRequested.current = true;
+    formRef.current?.requestSubmit();
+    saveRequested.current = false;
+  }
+
+  return (
+    <>
+      <td className={styles.number}>
+        {editing ? (
+          <form ref={formRef} id={id} action={adminEditStaffReport} data-managed-submit onSubmit={onSubmit}>
+            <input type="hidden" name="stage" value={stage} />
+            <input type="hidden" name="business_date" value={day} />
+            <input type="hidden" name="period" value={period} />
+            <input type="hidden" name="person_id" value={personId} />
+            {shiftId && <input type="hidden" name="shift_id" value={shiftId} />}
+            <input type="hidden" name="balance_type_id" value={typeId} />
+            <input type="hidden" name="return_to" value={returnTo} />
+            <label className="sr-only" htmlFor={`${id}-opening`}>Opening balance ({symbol})</label>
+            <AmountInput id={`${id}-opening`} name="opening" min="0" required defaultValue={openingRaw ?? undefined} className={styles.editInput} placeholder="0" />
+          </form>
+        ) : openingDisplay}
+      </td>
+      <td className={`${styles.number} ${editing ? "" : receiptClass}`}>
+        {editing ? (
+          <>
+            <label className="sr-only" htmlFor={`${id}-sent`}>{stage === "confirmer" ? "Admin sent" : "Confirmer sent"} ({symbol})</label>
+            <AmountInput id={`${id}-sent`} name="sent" form={id} min="0" required defaultValue={sentRaw} className={styles.editInput} placeholder="0" />
+          </>
+        ) : sentDisplay}
+      </td>
+      <td className={`${styles.number} ${editing ? "" : receiptClass}`}>
+        {editing ? (
+          <>
+            <label className="sr-only" htmlFor={`${id}-received`}>Reported received ({symbol})</label>
+            <AmountInput id={`${id}-received`} name="received" form={id} min="0" required defaultValue={receivedRaw} className={styles.editInput} placeholder="0" />
+          </>
+        ) : receivedDisplay}
+      </td>
+      {stage === "confirmer" ? (
+        <td className={`${styles.number} ${balanceClass}`}>{outgoingDisplay}</td>
+      ) : (
+        <td className={styles.number}>
+          {editing ? (
+            <>
+              <label className="sr-only" htmlFor={`${id}-spent`}>Money spent ({symbol})</label>
+              <AmountInput id={`${id}-spent`} name="spent" form={id} min="0" required defaultValue={spentRaw ?? undefined} className={styles.editInput} placeholder="0" />
+            </>
+          ) : spentDisplay}
+        </td>
+      )}
+      <td className={styles.number}>{expectedDisplay}</td>
+      <td className={`${styles.number} ${editing ? "" : balanceClass}`}>
+        {editing ? (
+          <>
+            <label className="sr-only" htmlFor={`${id}-remaining`}>Closing balance ({symbol})</label>
+            <AmountInput id={`${id}-remaining`} name="remaining" form={id} min="0" required defaultValue={remainingRaw} className={styles.editInput} placeholder="0" />
+          </>
+        ) : remainingDisplay}
+      </td>
+      <td className={styles.actionCell}>
+        {editable && (editing ? (
+          <span className={styles.editActions}>
+            <button type="button" className={styles.saveAction} onClick={save}>Save</button>
+            <button type="button" className={styles.cancelAction} onClick={() => setEditing(false)}>Cancel</button>
+          </span>
+        ) : (
+          <button type="button" className={styles.editAction} onClick={openEditor}>Edit</button>
+        ))}
+      </td>
+    </>
+  );
+}

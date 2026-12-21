@@ -6,8 +6,8 @@ import { AmountInput } from "@/components/amount-input";
 import { balanceCurrencySymbol, formatBalanceAmount } from "@/lib/amount-format";
 import styles from "./confirmer.module.css";
 
-export function CashierReportCells({ received, remaining, typeName, typeId, shiftId, day, returnTo, editable }: {
-  received?: string; remaining?: string; typeName: string; typeId: string; shiftId: string; day: string; returnTo: string; editable: boolean;
+export function CashierReportCells({ opening, received, spent, remaining, typeName, typeId, shiftId, day, returnTo, editable }: {
+  opening?: string | null; received?: string; spent?: string | null; remaining?: string; typeName: string; typeId: string; shiftId: string; day: string; returnTo: string; editable: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -34,11 +34,19 @@ export function CashierReportCells({ received, remaining, typeName, typeId, shif
       <input type="hidden" name="business_date" value={day} />
       <input type="hidden" name="balance_type_id" value={typeId} />
       <input type="hidden" name="return_to" value={returnTo} />
-      <label className="sr-only" htmlFor={`${id}-received`}>Received from confirmer ({symbol})</label>
-      <AmountInput id={`${id}-received`} name="received" min="0" required defaultValue={received} placeholder="0" />
-    </form> : received === undefined ? "—" : formatBalanceAmount(received, typeName)}</td>
+      <label className="sr-only" htmlFor={`${id}-opening`}>Opening balance ({symbol})</label>
+      <AmountInput id={`${id}-opening`} name="opening" min="0" required defaultValue={opening ?? undefined} placeholder="0" />
+    </form> : opening == null ? "—" : formatBalanceAmount(opening, typeName)}</td>
     <td>{editing ? <>
-      <label className="sr-only" htmlFor={`${id}-remaining`}>Money left after shift ({symbol})</label>
+      <label className="sr-only" htmlFor={`${id}-received`}>Received from confirmer ({symbol})</label>
+      <AmountInput id={`${id}-received`} name="received" form={id} min="0" required defaultValue={received} className={styles.inlineInput} placeholder="0" />
+    </> : received === undefined ? "—" : formatBalanceAmount(received, typeName)}</td>
+    <td>{editing ? <>
+      <label className="sr-only" htmlFor={`${id}-spent`}>Money spent ({symbol})</label>
+      <AmountInput id={`${id}-spent`} name="spent" form={id} min="0" required defaultValue={spent ?? undefined} className={styles.inlineInput} placeholder="0" />
+    </> : spent == null ? "—" : formatBalanceAmount(spent, typeName)}</td>
+    <td>{editing ? <>
+      <label className="sr-only" htmlFor={`${id}-remaining`}>Closing balance ({symbol})</label>
       <AmountInput id={`${id}-remaining`} name="remaining" form={id} min="0" required defaultValue={remaining} className={styles.inlineInput} placeholder="0" />
     </> : remaining === undefined ? "—" : formatBalanceAmount(remaining, typeName)}</td>
     <td>{editable && (editing ? <button type="button" className={styles.reportAction} onClick={save}>Save</button>

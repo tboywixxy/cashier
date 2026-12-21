@@ -290,7 +290,7 @@ p {
 .app-toast {
   position: fixed;
   z-index: 1000;
-  top: 20px;
+  bottom: 20px;
   right: 20px;
   display: flex;
   align-items: flex-start;
@@ -1031,8 +1031,8 @@ body:has(.dashboard-shell) {
 .shift-balance-dialog .account-deletion-dialog-header p { margin: 0; color: var(--muted); }
 .shift-balance-dialog .table { min-width: 760px; }
 .shift-balance-dialog .table input:not([type="hidden"]) { width: 100%; min-width: 120px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.balance-match { color: #087a55; font-weight: 700; }
-.balance-mismatch { color: #b42318; background: #fff1f0; font-weight: 700; }
+.balance-match, .dashboard-main .table td.balance-match { color: #087a55; font-weight: 700; }
+.balance-mismatch, .dashboard-main .table td.balance-mismatch { color: #b42318; background: #fff1f0; font-weight: 700; }
 .balance-type-actions { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
 .dashboard-main .balance-type-delete { color: #b42318; }
 .dashboard-main .balance-types-table :is(th,td):last-child { width: 210px; }
@@ -1599,7 +1599,7 @@ body:has(.dashboard-shell) {
   .dashboard-main .cardhead > div, .activity-item > div, .form-step > div { min-width: 0; overflow-wrap: anywhere; }
   .report-drawer-notes, .activity-item p, .activity-item small { overflow-wrap: anywhere; }
   .stat-card strong, .mini-stats strong { overflow-wrap: anywhere; }
-  .app-toast { top: 12px; right: 16px; }
+  .app-toast { top: auto; bottom: 16px; left: 12px; right: 12px; width: auto; max-width: none; }
 }
 @media (max-width: 380px) {
   .authwrap { padding: 12px; }
@@ -2145,4 +2145,5 @@ body:has(.record-drawer[open]) { overflow: hidden; }
 .device-card-actions a { color:var(--accent); text-decoration:none; }
 .device-card-actions a:hover { text-decoration:underline; }
 .device-rename-button { display:inline-flex; align-items:center; gap:6px; font-size:.85rem; min-height:36px; }
+.team-shift-dialog { width: min(640px, calc(100% - 32px)); }
 .device-rename-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; }

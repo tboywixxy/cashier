@@ -4,6 +4,7 @@ import { formatBalanceAmount } from "@/lib/amount-format";
 import { cents } from "@/lib/money.mjs";
 import { latestTransferCorrections } from "@/lib/latest-transfer-corrections";
 import { buildReconciliation, decimal, type Comparison, type MoneyType, type Person, type Transfer, type Shift, type MoneyReport, type Wallet } from "@/lib/admin-reconciliation";
+import { AdminReportRow } from "./admin-report-row";
 import type { Actor } from "@/lib/auth";
 import type { createClient } from "@/lib/supabase/server";
 import type { Company } from "./views";
@@ -64,16 +65,11 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
     const value = check === "receipt" ? row.difference : row.balanceDifference;
     return value === BigInt(0) ? styles.amountMatched : value === null ? "" : styles.amountDifference;
   }
-  function difference(row: Comparison) {
-    if (row.status === "review") return <span title={row.issues.join(" ")}>Check records</span>;
-    if (row.difference === null) return "No report";
-    const receipt = row.difference === BigInt(0) ? null
-      : <>{show(row.difference < BigInt(0) ? -row.difference : row.difference, row.typeId)} <span className={styles.issueNote}>({row.difference < BigInt(0) ? "less" : "more"} received)</span></>;
-    const balance = row.balanceDifference === null || row.balanceDifference === BigInt(0) ? null
-      : <>{show(row.balanceDifference < BigInt(0) ? -row.balanceDifference : row.balanceDifference, row.typeId)} <span className={styles.issueNote}>({row.balanceDifference < BigInt(0) ? "more" : "less"} left than expected)</span></>;
-    if (!receipt && !balance) return show(BigInt(0), row.typeId);
-    return <>{receipt}{receipt && balance ? "; " : null}{balance}</>;
-  }
+  const returnTo = deviceId
+    ? `/dashboard?device=${deviceId}&shift=${period === "all" ? "morning" : period}&date=${day}`
+    : showToolbar
+      ? `/dashboard/reconciliation?date=${day}&shift=${period}`
+      : `/dashboard?shift=${period === "all" ? "morning" : period}&date=${day}`;
   function comparisonTable(stage: Comparison["stage"]) {
     const entries = sorted.filter((row) => row.stage === stage);
     return <section className={"span12 " + styles.sheet}>
@@ -84,22 +80,49 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
             <th scope="col">{stage === "confirmer" ? "Confirmer" : "Cashier / device"}</th>
             <th scope="col">Shift</th>
             <th scope="col">Money type</th>
+            <th scope="col" className={styles.number}>Opening balance</th>
             <th scope="col" className={styles.number}>{stage === "confirmer" ? "Admin sent" : "Confirmer sent"}</th>
             <th scope="col" className={styles.number}>{stage === "confirmer" ? "Confirmer reported received" : "Cashier reported received"}</th>
-            {stage === "confirmer" && <th scope="col" className={styles.number}>Sent to cashiers</th>}
-            <th scope="col" className={styles.number}>{stage === "confirmer" ? "Confirmer reported left" : "Cashier reported left"}</th>
-            <th scope="col" className={styles.number}>Difference</th>
+            {stage === "confirmer" ? <th scope="col" className={styles.number}>Sent to cashiers</th> : <th scope="col" className={styles.number}>Cashier reported spent</th>}
+            <th scope="col" className={styles.number}>Expected closing</th>
+            <th scope="col" className={styles.number}>Closing balance</th>
+            <th scope="col"><span className="sr-only">Edit</span></th>
           </tr></thead>
-          <tbody>{entries.length ? entries.map((row) => <tr key={row.key}>
-            <th scope="row">{personName(row.personId)}{row.shift && <small>{devices.find((device) => device.id === row.shift?.device_id)?.name ?? "Unknown device"}</small>}</th>
-            <td>{periodName(row.period)}</td>
-            <td>{typeName(row.typeId)}</td>
-            <td className={`${styles.number} ${amountClass(row, "receipt")}`}>{show(row.sent, row.typeId)}</td>
-            <td className={`${styles.number} ${amountClass(row, "receipt")}`}>{row.report ? formatBalanceAmount(row.report.received, typeName(row.typeId)) : "—"}</td>
-            {stage === "confirmer" && <td className={`${styles.number} ${amountClass(row, "balance")}`}>{show(row.outgoing.filter((entry) => !excluded.has(entry.id)).reduce((total, entry) => total + cents(corrections.get(entry.id) ?? entry.amount), BigInt(0)), row.typeId)}</td>}
-            <td className={`${styles.number} ${stage === "confirmer" ? amountClass(row, "balance") : ""}`}>{row.report ? formatBalanceAmount(row.report.remaining, typeName(row.typeId)) : "—"}</td>
-            <td className={styles.number + " " + styles[row.status]}>{difference(row)}</td>
-          </tr>) : <tr><td colSpan={stage === "confirmer" ? 8 : 7} className={styles.empty}>No records for this date and shift.</td></tr>}</tbody>
+          <tbody>{entries.length ? entries.map((row) => {
+            const name = typeName(row.typeId);
+            const outgoingTotal = row.outgoing.filter((entry) => !excluded.has(entry.id)).reduce((total, entry) => total + cents(corrections.get(entry.id) ?? entry.amount), BigInt(0));
+            const canEdit = (row.period === "morning" || row.period === "night") && (stage === "confirmer" || !!row.shift);
+            return <tr key={row.key}>
+              <th scope="row">{personName(row.personId)}{row.shift && <small>{devices.find((device) => device.id === row.shift?.device_id)?.name ?? "Unknown device"}</small>}</th>
+              <td>{periodName(row.period)}</td>
+              <td>{name}</td>
+              <AdminReportRow
+                stage={stage}
+                day={day}
+                period={row.period}
+                personId={row.personId}
+                shiftId={row.shift?.id}
+                typeId={row.typeId}
+                typeName={name}
+                returnTo={returnTo}
+                openingRaw={row.report?.opening}
+                openingDisplay={row.report?.opening != null ? formatBalanceAmount(row.report.opening, name) : "—"}
+                sentRaw={decimal(row.sent)}
+                sentDisplay={show(row.sent, row.typeId)}
+                receivedRaw={row.report?.received}
+                receivedDisplay={row.report ? formatBalanceAmount(row.report.received, name) : "—"}
+                outgoingDisplay={show(outgoingTotal, row.typeId)}
+                spentRaw={row.report?.spent}
+                spentDisplay={row.report?.spent != null ? formatBalanceAmount(row.report.spent, name) : "—"}
+                expectedDisplay={row.expectedClosing !== null ? show(row.expectedClosing, row.typeId) : "—"}
+                remainingRaw={row.report?.remaining}
+                remainingDisplay={row.report ? formatBalanceAmount(row.report.remaining, name) : "—"}
+                receiptClass={amountClass(row, "receipt")}
+                balanceClass={amountClass(row, "balance")}
+                editable={canEdit}
+              />
+            </tr>;
+          }) : <tr><td colSpan={10} className={styles.empty}>No records for this date and shift.</td></tr>}</tbody>
         </table>
       </div>
     </section>;
@@ -113,7 +136,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
     {(!stage || stage === "confirmer") && comparisonTable("confirmer")}
     {(!stage || stage === "cashier") && comparisonTable("cashier")}
     <p className={"span12 " + styles.note}>{stage === "cashier"
-      ? "Difference compares confirmer sent with cashier reported received. Cashier reported left is shown separately; — means no report."
-      : "Difference checks admin sent against confirmer reported received, and confirmer reported received − sent to cashiers − confirmer reported left. — means no report."}</p>
+      ? "Green means amounts match; red means a mismatch. Expected closing = Opening balance + Confirmer sent − Cashier reported spent; — means no report."
+      : "Green means amounts match; red means a mismatch. Expected closing = Opening balance + Confirmer reported received − Sent to cashiers; — means no report."}</p>
   </div>;
 }

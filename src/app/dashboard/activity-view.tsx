@@ -76,12 +76,16 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
     case "report.line.recorded":
       return { title: `${editor} recorded a ${type} balance`, subtitle: amount, meta: [date, period].filter(Boolean).join(" · "), tone: "neutral" as const };
     case "staff.money_reported": {
+      const opening = formatAmount(value(details, "opening"));
       const received = formatAmount(value(details, "received"));
+      const spent = formatAmount(value(details, "spent"));
       const remaining = formatAmount(value(details, "remaining"));
       const hasShiftId = Boolean(value(details, "shift_id"));
       const parts = [
-        received ? `${type} received: ${received}` : "",
-        hasShiftId && remaining ? `Left: ${remaining}` : "",
+        opening ? `${type} opening: ${opening}` : "",
+        received ? `${opening ? "Received" : `${type} received`}: ${received}` : "",
+        hasShiftId && spent ? `Spent: ${spent}` : "",
+        remaining ? `Closing: ${remaining}` : "",
         date,
         period ? `${shiftDisplayLabel(period, true)} shift` : "",
       ].filter(Boolean);

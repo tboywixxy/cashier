@@ -6,8 +6,8 @@ import { balanceCurrencySymbol, formatBalanceAmount } from "@/lib/amount-format"
 import { correctOwnAllocation, recordStaffDailyMoney } from "@/app/actions";
 import styles from "./confirmer.module.css";
 
-export function ReportCells({ amountReceived, amountLeft, typeName, typeId, day, shift, saved }: {
-  amountReceived?: string; amountLeft?: string; typeName: string; typeId: string; day: string; shift: string; saved: boolean;
+export function ReportCells({ openingBalance, amountReceived, sentToCashiers, amountLeft, typeName, typeId, day, shift, saved, editable = true }: {
+  openingBalance?: string | null; amountReceived?: string; sentToCashiers: string; amountLeft?: string; typeName: string; typeId: string; day: string; shift: string; saved: boolean; editable?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const id = useId();
@@ -30,25 +30,30 @@ export function ReportCells({ amountReceived, amountLeft, typeName, typeId, day,
         <input type="hidden" name="period" value={shift} />
         <input type="hidden" name="balance_type_id" value={typeId} />
         <input type="hidden" name="return_to" value={`/dashboard?shift=${shift}`} />
-        <label className="sr-only" htmlFor={`${id}-received`}>Received from boss ({symbol})</label>
-        <AmountInput id={`${id}-received`} name="received" required min="0" defaultValue={amountReceived} placeholder="0" />
-      </form> : amountReceived === undefined ? "—" : formatBalanceAmount(amountReceived, typeName)}
+        <label className="sr-only" htmlFor={`${id}-opening`}>Opening balance ({symbol})</label>
+        <AmountInput id={`${id}-opening`} name="opening" required min="0" defaultValue={openingBalance ?? undefined} placeholder="0" />
+      </form> : openingBalance == null ? "—" : formatBalanceAmount(openingBalance, typeName)}
     </td>
     <td>{editing ? <>
-      <label className="sr-only" htmlFor={`${id}-left`}>Money left after sending ({symbol})</label>
+      <label className="sr-only" htmlFor={`${id}-received`}>Received from boss ({symbol})</label>
+      <AmountInput id={`${id}-received`} name="received" form={id} required min="0" defaultValue={amountReceived} className={styles.inlineInput} placeholder="0" />
+    </> : amountReceived === undefined ? "—" : formatBalanceAmount(amountReceived, typeName)}</td>
+    <td>{sentToCashiers}</td>
+    <td>{editing ? <>
+      <label className="sr-only" htmlFor={`${id}-left`}>Closing balance ({symbol})</label>
       <AmountInput id={`${id}-left`} name="remaining" form={id} min="0" required defaultValue={amountLeft} className={styles.inlineInput} placeholder="0" />
     </> : amountLeft === undefined ? "—" : formatBalanceAmount(amountLeft, typeName)}</td>
-    <td>{editing ? <button type="button" className={styles.reportAction} onClick={() => {
+    <td>{editable && (editing ? <button type="button" className={styles.reportAction} onClick={() => {
       saveRequested.current = true;
       formRef.current?.requestSubmit();
       saveRequested.current = false;
     }}>Save</button>
-      : <button type="button" className={styles.reportAction} onClick={openEditor}>{saved ? "Edit" : "Add"}</button>}</td>
+      : <button type="button" className={styles.reportAction} onClick={openEditor}>{saved ? "Edit" : "Add"}</button>)}</td>
   </>;
 }
 
-export function SentAmountCell({ id: allocationId, amount, typeName, day, shift, deviceId }: {
-  id: string; amount: string; typeName: string; day: string; shift: string; deviceId: string;
+export function SentAmountCell({ id: allocationId, amount, typeName, day, shift, deviceId, editable = true }: {
+  id: string; amount: string; typeName: string; day: string; shift: string; deviceId: string; editable?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -77,6 +82,6 @@ export function SentAmountCell({ id: allocationId, amount, typeName, day, shift,
       }}>Save</button>
     </form> : <span className={styles.inlineEdit}>
       {formatBalanceAmount(amount, typeName)}
-      <button type="button" onClick={openEditor}>Edit</button>
+      {editable && <button type="button" onClick={openEditor}>Edit</button>}
     </span>}</td>;
 }
