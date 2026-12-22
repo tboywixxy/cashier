@@ -1,0 +1,65 @@
+.roleList {
+  display: grid;
+  gap: 14px;
+  margin-top: 30px;
+}
+
+.roleCard {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid #d9e1ee;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  text-decoration: none !important;
+  margin-bottom: 0 !important;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+
+.roleCard:hover {
+  border-color: var(--accent);
+  background: #f6f9ff;
+  box-shadow: 0 4px 12px rgba(49, 95, 212, .08);
+  text-decoration: none !important;
+}
+
+.roleIcon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.roleText {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.roleText strong {
+  font-size: 1rem;
+  font-weight: 680;
+  color: var(--ink);
+}
+
+.roleText span {
+  font-size: .84rem;
+  font-weight: 450;
+  color: var(--muted);
+}
+
+.roleArrow {
+  flex: 0 0 auto;
+  color: #78869d;
+}
+
+.roleCard:hover .roleArrow {
+  color: var(--accent);
+}

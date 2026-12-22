@@ -1,16 +1,26 @@
 import Link from "next/link";
 import { signIn } from "@/app/auth-actions";
 import Image from "next/image";
-import { ArrowRight, Mail } from "lucide-react";
+import { ArrowLeft, ArrowRight, Mail } from "lucide-react";
 import styles from "./login.module.css";
 import { PasswordInput } from "@/components/password-input";
 import { SubmitButton } from "@/components/submit-button";
 export default async function Login({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; role?: string }>;
 }) {
   const params = await searchParams;
+  const roleTitle = params.role === "admin"
+    ? "Admin sign in"
+    : params.role === "confirmer"
+      ? "Confirmer sign in"
+      : "Welcome back";
+  const roleSubtitle = params.role === "admin"
+    ? "Sign in with your Admin email and password."
+    : params.role === "confirmer"
+      ? "Sign in with your Confirmer email and password."
+      : "Sign in to access Cashier Records.";
   return (
     <main className={styles.page}>
       <section className={styles.panel}>
@@ -27,8 +37,11 @@ export default async function Login({
           </span>
         </div>
         <div className={styles.content}>
-          <h1>Welcome back</h1>
-          <p>Sign in to access Cashier Records.</p>
+          <Link href="/" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 14 }}>
+            <ArrowLeft size={15} aria-hidden="true" /> Choose a different role
+          </Link>
+          <h1>{roleTitle}</h1>
+          <p>{roleSubtitle}</p>
           {params.error && (
             <div className="banner error" role="alert">
               {params.error}

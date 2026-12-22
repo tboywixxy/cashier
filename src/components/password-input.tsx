@@ -8,6 +8,7 @@ export function PasswordInput({
   name,
   label,
   autoComplete,
+  inputMode,
   minLength,
   maxLength,
   required = true,
@@ -17,7 +18,8 @@ export function PasswordInput({
   id: string;
   name: string;
   label: string;
-  autoComplete: "current-password" | "new-password";
+  autoComplete: "current-password" | "new-password" | "off";
+  inputMode?: "numeric" | "text";
   minLength?: number;
   maxLength?: number;
   required?: boolean;
@@ -44,6 +46,7 @@ export function PasswordInput({
           name={name}
           type={visible ? "text" : "password"}
           autoComplete={autoComplete}
+          inputMode={inputMode}
           minLength={minLength}
           maxLength={maxLength}
           required={required}
