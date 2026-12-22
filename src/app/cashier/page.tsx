@@ -3,12 +3,7 @@ import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { businessToday, currentShiftPeriod, shiftDisplayLabel } from "@/lib/format";
-import { balanceCurrencySymbol } from "@/lib/amount-format";
-import { CustomSelect } from "@/components/custom-select";
-import { AmountInput } from "@/components/amount-input";
-import { PasswordInput } from "@/components/password-input";
-import { SubmitButton } from "@/components/submit-button";
-import { submitCashierQuickReport } from "./actions";
+import { CashierQuickForm } from "./cashier-quick-form";
 import styles from "./cashier.module.css";
 
 export const dynamic = "force-dynamic";
@@ -20,13 +15,18 @@ export default async function CashierQuickPage({
 }) {
   const params = await searchParams;
   const admin = createAdminClient();
-  const { data: companies, error: companyError } = await admin
-    .from("companies")
-    .select("id,name,timezone")
-    .order("created_at", { ascending: true })
-    .limit(1);
-  if (companyError) throw companyError;
-  const company = companies?.[0];
+  const [companiesResult, activeAdminsResult] = await Promise.all([
+    admin.from("companies").select("id,name,timezone,created_at").order("created_at", { ascending: false }),
+    admin.from("profiles").select("company_id").eq("role", "company_admin").eq("active", true),
+  ]);
+  if (companiesResult.error) throw companiesResult.error;
+  if (activeAdminsResult.error) throw activeAdminsResult.error;
+
+  const activeCompanyIds = new Set(
+    (activeAdminsResult.data ?? []).map((row) => row.company_id).filter((id): id is string => !!id),
+  );
+  const allCompanies = (companiesResult.data ?? []) as { id: string; name: string; timezone: string }[];
+  const company = allCompanies.find((item) => activeCompanyIds.has(item.id)) ?? allCompanies[0];
 
   if (!company) {
     return (
@@ -38,16 +38,13 @@ export default async function CashierQuickPage({
     );
   }
 
-  const [cashiersResult, devicesResult, typesResult] = await Promise.all([
-    admin.from("profiles").select("id,full_name").eq("company_id", company.id).eq("role", "cashier").eq("active", true).order("full_name"),
+  const [devicesResult, typesResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
   ]);
-  if (cashiersResult.error) throw cashiersResult.error;
   if (devicesResult.error) throw devicesResult.error;
   if (typesResult.error) throw typesResult.error;
 
-  const cashiers = (cashiersResult.data ?? []) as { id: string; full_name: string }[];
   const devices = (devicesResult.data ?? []) as { id: string; name: string }[];
   const types = (typesResult.data ?? []) as { id: string; name: string }[];
   const today = businessToday(company.timezone);
@@ -97,82 +94,23 @@ export default async function CashierQuickPage({
           </div>
         )}
 
-        {(!cashiers.length || !devices.length || !types.length) ? (
+        {(!devices.length || !types.length) ? (
           <div className={styles.card}>
-            <p className="muted">Ask your admin to add active cashiers, devices, and money types first.</p>
+            <p className="muted">
+              {!devices.length
+                ? "Ask your admin to add at least one active device in Settings → Devices first."
+                : "Ask your admin to add active money types in Settings first."}
+            </p>
           </div>
         ) : (
-          <form action={submitCashierQuickReport} className={styles.form} data-managed-submit>
-            <input type="hidden" name="company_id" value={company.id} />
-
-            <section className={styles.card} aria-label="Shift details">
-              <div className={styles.selectGrid}>
-                <CustomSelect
-                  label="Your name"
-                  name="cashier_id"
-                  options={cashiers.map((person) => ({ value: person.id, label: person.full_name }))}
-                />
-                <CustomSelect
-                  label="Device used"
-                  name="device_id"
-                  defaultValue={devices[0]?.id}
-                  options={devices.map((device) => ({ value: device.id, label: device.name }))}
-                />
-                <CustomSelect
-                  label="Shift"
-                  name="period"
-                  defaultValue={defaultPeriod}
-                  options={[
-                    { value: "morning", label: "Morning (8am–5pm)" },
-                    { value: "night", label: "Night (5pm–8am)" },
-                  ]}
-                />
-              </div>
-            </section>
-
-            {types.map((type) => {
-              const symbol = balanceCurrencySymbol(type.name) || type.name.charAt(0).toUpperCase();
-              const slug = type.name.trim().toLowerCase();
-              return (
-                <section key={type.id} className={styles.card} aria-label={`${type.name} amounts`}>
-                  <h2 className={styles.cardTitle}>
-                    <span className={styles.symbol} data-type={slug} aria-hidden="true">{symbol}</span>
-                    {type.name}
-                  </h2>
-                  <div className={styles.amountGrid}>
-                    <div className={styles.amountField}>
-                      <label htmlFor={`opening-${type.id}`}>Opening balance ({symbol})</label>
-                      <AmountInput id={`opening-${type.id}`} name={`opening:${type.id}`} min="0" required placeholder="0" />
-                    </div>
-                    <div className={styles.amountField}>
-                      <label htmlFor={`received-${type.id}`}>Received from confirmer ({symbol})</label>
-                      <AmountInput id={`received-${type.id}`} name={`received:${type.id}`} min="0" required placeholder="0" />
-                    </div>
-                    <div className={styles.amountField}>
-                      <label htmlFor={`spent-${type.id}`}>Money spent ({symbol})</label>
-                      <AmountInput id={`spent-${type.id}`} name={`spent:${type.id}`} min="0" required placeholder="0" />
-                    </div>
-                    <div className={styles.amountField}>
-                      <label htmlFor={`remaining-${type.id}`}>Closing balance ({symbol})</label>
-                      <AmountInput id={`remaining-${type.id}`} name={`remaining:${type.id}`} min="0" required placeholder="0" />
-                    </div>
-                  </div>
-                </section>
-              );
-            })}
-
-            <section className={styles.submitCard} aria-label="Submit report">
-              <PasswordInput
-                id="cashier-passcode"
-                name="passcode"
-                label="Passcode"
-                autoComplete="off"
-                inputMode="numeric"
-                placeholder="Enter passcode"
-              />
-              <SubmitButton pendingLabel="Submitting report…">Submit report</SubmitButton>
-            </section>
-          </form>
+          <CashierQuickForm
+            companyId={company.id}
+            today={today}
+            devices={devices}
+            types={types}
+            defaultPeriod={defaultPeriod}
+            submitted={params.submitted === "1"}
+          />
         )}
       </div>
     </main>

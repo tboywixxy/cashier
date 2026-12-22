@@ -1,5 +1,6 @@
 "use server";
 
+import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -11,7 +12,7 @@ export async function submitCashierQuickReport(form: FormData) {
   try {
     const admin = createAdminClient();
     const companyId = uuid(form.get("company_id"), "company");
-    const cashierId = uuid(form.get("cashier_id"), "cashier");
+    const cashierName = required(form.get("cashier_name"), "Your name", 120);
     const deviceId = uuid(form.get("device_id"), "device");
     const period = required(form.get("period"), "Shift", 20);
     if (period !== "morning" && period !== "night") {
@@ -19,26 +20,22 @@ export async function submitCashierQuickReport(form: FormData) {
     }
     const rawCode = required(form.get("passcode"), "Passcode", 20).trim();
 
-    const [companyResult, cashierResult, deviceResult, typesResult] = await Promise.all([
+    const [companyResult, deviceResult, typesResult, cashiersResult] = await Promise.all([
       admin.from("companies").select("id,name,timezone,subscription_status").eq("id", companyId).maybeSingle(),
-      admin.from("profiles").select("id,full_name,role,active").eq("id", cashierId).eq("company_id", companyId).maybeSingle(),
       admin.from("devices").select("id,name,active").eq("id", deviceId).eq("company_id", companyId).maybeSingle(),
       admin.from("balance_types").select("id,name").eq("company_id", companyId).eq("active", true).order("name"),
+      admin.from("profiles").select("id,full_name,active").eq("company_id", companyId).eq("role", "cashier"),
     ]);
     if (companyResult.error) throw companyResult.error;
-    if (cashierResult.error) throw cashierResult.error;
     if (deviceResult.error) throw deviceResult.error;
     if (typesResult.error) throw typesResult.error;
+    if (cashiersResult.error) throw cashiersResult.error;
 
     const company = companyResult.data;
-    const cashier = cashierResult.data;
     const device = deviceResult.data;
     const types = typesResult.data ?? [];
 
     if (!company) throw new InputError("Company not found.");
-    if (!cashier || cashier.role !== "cashier" || !cashier.active) {
-      throw new InputError("Select an active cashier.");
-    }
     if (!device || !device.active) {
       throw new InputError("Select an active device.");
     }
@@ -60,6 +57,44 @@ export async function submitCashierQuickReport(form: FormData) {
       spent: amount(form.get(`spent:${type.id}`), true),
       remaining: amount(form.get(`remaining:${type.id}`), true),
     }));
+
+    // Reuse an existing cashier profile matching this name (case-insensitive), or create a non-login cashier profile.
+    const normalized = cashierName.trim().toLowerCase();
+    const matchedProfile = (cashiersResult.data ?? []).find(
+      (person) => person.full_name.trim().toLowerCase() === normalized,
+    );
+    let cashierId: string;
+    let resolvedName = cashierName.trim();
+    if (matchedProfile) {
+      cashierId = matchedProfile.id;
+      resolvedName = matchedProfile.full_name;
+      if (!matchedProfile.active) {
+        const reactivate = await admin.from("profiles").update({ active: true }).eq("id", cashierId);
+        if (reactivate.error) throw reactivate.error;
+      }
+    } else {
+      const placeholderEmail = `cashier.${crypto.randomUUID()}@no-login.local`;
+      const created = await admin.auth.admin.createUser({
+        email: placeholderEmail,
+        email_confirm: true,
+      });
+      if (created.error || !created.data.user) {
+        throw created.error ?? new Error("Could not register cashier name.");
+      }
+      const profileInsert = await admin.from("profiles").insert({
+        id: created.data.user.id,
+        company_id: companyId,
+        full_name: resolvedName,
+        email: placeholderEmail,
+        role: "cashier",
+        active: true,
+      });
+      if (profileInsert.error) {
+        await admin.auth.admin.deleteUser(created.data.user.id);
+        throw profileInsert.error;
+      }
+      cashierId = created.data.user.id;
+    }
 
     const existingShiftResult = await admin
       .from("device_shifts")
@@ -163,7 +198,7 @@ export async function submitCashierQuickReport(form: FormData) {
         action: "staff.money_reported",
         subject_id: reportInsert.data.id,
         details: {
-          actor_name: cashier.full_name,
+          actor_name: resolvedName,
           business_date: today,
           shift_id: shiftId,
           period,
@@ -177,7 +212,7 @@ export async function submitCashierQuickReport(form: FormData) {
     }
 
     revalidatePath("/dashboard");
-    summaryQuery = `submitted=1&cashier=${encodeURIComponent(cashier.full_name)}&device=${encodeURIComponent(device.name)}&shift=${encodeURIComponent(period)}`;
+    summaryQuery = `submitted=1&cashier=${encodeURIComponent(resolvedName)}&device=${encodeURIComponent(device.name)}&shift=${encodeURIComponent(period)}`;
   } catch (error) {
     redirect(`/cashier?error=${encodeURIComponent(errorMessage(error))}`);
   }
