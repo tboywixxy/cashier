@@ -2,7 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { businessToday, shiftDisplayLabel } from "@/lib/format";
+import { businessToday } from "@/lib/format";
 import { ConfirmerQuickForm } from "./confirmer-quick-form";
 import styles from "../cashier/cashier.module.css";
 
@@ -38,16 +38,27 @@ export default async function ConfirmerQuickPage({
     );
   }
 
-  const [devicesResult, typesResult] = await Promise.all([
+  const today = businessToday(company.timezone);
+  const [devicesResult, typesResult, profilesResult, todayReportsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
+    admin.from("profiles").select("id,full_name").eq("company_id", company.id).eq("role", "confirmer"),
+    admin.from("staff_daily_money_reports").select("actor_id,period").eq("company_id", company.id).eq("business_date", today).is("shift_id", null).order("created_at", { ascending: false }),
   ]);
   if (devicesResult.error) throw devicesResult.error;
   if (typesResult.error) throw typesResult.error;
+  if (profilesResult.error) throw profilesResult.error;
+  if (todayReportsResult.error) throw todayReportsResult.error;
 
   const devices = (devicesResult.data ?? []) as { id: string; name: string }[];
   const types = (typesResult.data ?? []) as { id: string; name: string }[];
-  const today = businessToday(company.timezone);
+  const nameById = new Map(((profilesResult.data ?? []) as { id: string; full_name: string }[]).map((p) => [p.id, p.full_name]));
+  const submittedByPeriod: Record<string, string> = {};
+  for (const row of (todayReportsResult.data ?? []) as { actor_id: string; period: string }[]) {
+    if (!submittedByPeriod[row.period]) {
+      submittedByPeriod[row.period] = nameById.get(row.actor_id) ?? "Confirmer";
+    }
+  }
   const formattedDate = new Intl.DateTimeFormat("en-US", {
     weekday: "long",
     month: "long",
@@ -84,13 +95,6 @@ export default async function ConfirmerQuickPage({
             {params.error}
           </div>
         )}
-        {params.submitted === "1" && (
-          <div className="banner success" role="status">
-            Confirmer report submitted
-            {params.confirmer ? ` for ${params.confirmer}` : ""}
-            {params.shift ? ` · ${shiftDisplayLabel(params.shift, true)}` : ""}.
-          </div>
-        )}
 
         {!types.length ? (
           <div className={styles.card}>
@@ -103,6 +107,8 @@ export default async function ConfirmerQuickPage({
             devices={devices}
             types={types}
             submitted={params.submitted === "1"}
+            submittedNotice={params.submitted === "1" ? { confirmer: params.confirmer, shift: params.shift } : undefined}
+            submittedByPeriod={submittedByPeriod}
           />
         )}
       </div>

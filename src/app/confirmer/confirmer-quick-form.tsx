@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
 import { SubmitButton } from "@/components/submit-button";
 import { balanceCurrencySymbol, formatBalanceAmount } from "@/lib/amount-format";
+import { shiftDisplayLabel } from "@/lib/format";
 import { decimal } from "@/lib/admin-reconciliation";
 import { cents } from "@/lib/money.mjs";
 import { submitConfirmerQuickReport } from "./actions";
@@ -34,14 +35,19 @@ export function ConfirmerQuickForm({
   devices,
   types,
   submitted,
+  submittedNotice,
+  submittedByPeriod,
 }: {
   companyId: string;
   today: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
   submitted: boolean;
+  submittedNotice?: { confirmer?: string; shift?: string };
+  submittedByPeriod: Record<string, string>;
 }) {
   const storageKey = `confirmer_quick_draft:${companyId}:${today}`;
+  const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
     if (!submitted) return;
@@ -69,7 +75,7 @@ export function ConfirmerQuickForm({
       period: "",
       amounts: {},
     };
-    if (submitted || !rawStored) return fallback;
+    if ((submitted && !editedSinceSubmit) || !rawStored) return fallback;
     try {
       const parsed = JSON.parse(rawStored) as Partial<DraftState>;
       const validPeriod = parsed.period === "morning" || parsed.period === "night"
@@ -83,9 +89,10 @@ export function ConfirmerQuickForm({
     } catch {
       return fallback;
     }
-  }, [rawStored, submitted]);
+  }, [rawStored, submitted, editedSinceSubmit]);
 
   function writeDraft(next: DraftState) {
+    if (submitted && !editedSinceSubmit) setEditedSinceSubmit(true);
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(next));
       window.dispatchEvent(new Event(DRAFT_EVENT));
@@ -113,12 +120,26 @@ export function ConfirmerQuickForm({
     return formatBalanceAmount(decimal(total), typeName);
   }
 
+  const selectedSubmittedBy = draft.period ? submittedByPeriod[draft.period] : undefined;
+  const activeBanner = draft.period
+    ? selectedSubmittedBy
+      ? `Confirmer report submitted for ${selectedSubmittedBy} · ${shiftDisplayLabel(draft.period, true)}.`
+      : null
+    : submittedNotice
+      ? `Confirmer report submitted${submittedNotice.confirmer ? ` for ${submittedNotice.confirmer}` : ""}${submittedNotice.shift ? ` · ${shiftDisplayLabel(submittedNotice.shift, true)}` : ""}.`
+      : null;
+
   return (
     <form
       action={submitConfirmerQuickReport}
       className={styles.form}
       data-managed-submit
     >
+      {activeBanner && (
+        <div className="banner success" role="status">
+          {activeBanner}
+        </div>
+      )}
       <input type="hidden" name="company_id" value={companyId} />
 
       <section className={styles.card} aria-label="Confirmer details">

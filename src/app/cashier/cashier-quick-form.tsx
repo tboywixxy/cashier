@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
 import { SubmitButton } from "@/components/submit-button";
 import { balanceCurrencySymbol } from "@/lib/amount-format";
+import { shiftDisplayLabel } from "@/lib/format";
 import { submitCashierQuickReport } from "./actions";
 import styles from "./cashier.module.css";
 
@@ -33,14 +34,19 @@ export function CashierQuickForm({
   devices,
   types,
   submitted,
+  submittedNotice,
+  submittedBySlot,
 }: {
   companyId: string;
   today: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
   submitted: boolean;
+  submittedNotice?: { cashier?: string; device?: string; shift?: string };
+  submittedBySlot: Record<string, string>;
 }) {
   const storageKey = `cashier_quick_draft:${companyId}:${today}`;
+  const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
     if (!submitted) return;
@@ -69,7 +75,7 @@ export function CashierQuickForm({
       period: "",
       amounts: {},
     };
-    if (submitted || !rawStored) return fallback;
+    if ((submitted && !editedSinceSubmit) || !rawStored) return fallback;
     try {
       const parsed = JSON.parse(rawStored) as Partial<DraftState>;
       const validDevice = devices.some((item) => item.id === parsed.deviceId)
@@ -87,9 +93,10 @@ export function CashierQuickForm({
     } catch {
       return fallback;
     }
-  }, [rawStored, devices, submitted]);
+  }, [rawStored, devices, submitted, editedSinceSubmit]);
 
   function writeDraft(next: DraftState) {
+    if (submitted && !editedSinceSubmit) setEditedSinceSubmit(true);
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(next));
       window.dispatchEvent(new Event(DRAFT_EVENT));
@@ -103,12 +110,28 @@ export function CashierQuickForm({
     });
   }
 
+  const selectedSlotKey = draft.deviceId && draft.period ? `${draft.deviceId}:${draft.period}` : "";
+  const selectedSubmittedBy = selectedSlotKey ? submittedBySlot[selectedSlotKey] : undefined;
+  const selectedDeviceName = devices.find((item) => item.id === draft.deviceId)?.name;
+  const activeBanner = draft.period
+    ? selectedSubmittedBy
+      ? `Shift report submitted for ${selectedSubmittedBy}${selectedDeviceName ? ` · ${selectedDeviceName}` : ""} · ${shiftDisplayLabel(draft.period, true)}.`
+      : null
+    : submittedNotice
+      ? `Shift report submitted${submittedNotice.cashier ? ` for ${submittedNotice.cashier}` : ""}${submittedNotice.device ? ` · ${submittedNotice.device}` : ""}${submittedNotice.shift ? ` · ${shiftDisplayLabel(submittedNotice.shift, true)}` : ""}.`
+      : null;
+
   return (
     <form
       action={submitCashierQuickReport}
       className={styles.form}
       data-managed-submit
     >
+      {activeBanner && (
+        <div className="banner success" role="status">
+          {activeBanner}
+        </div>
+      )}
       <input type="hidden" name="company_id" value={companyId} />
 
       <section className={styles.card} aria-label="Shift details">
