@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
@@ -15,6 +15,17 @@ type DraftState = {
   period: string;
   amounts: Record<string, string>;
 };
+
+const DRAFT_EVENT = "cashier-quick-draft-change";
+
+function subscribeDraft(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(DRAFT_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(DRAFT_EVENT, callback);
+  };
+}
 
 export function CashierQuickForm({
   companyId,
@@ -32,29 +43,43 @@ export function CashierQuickForm({
   submitted: boolean;
 }) {
   const storageKey = `cashier_quick_draft:${companyId}:${today}`;
-  const defaultDraft: DraftState = {
-    cashierName: "",
-    deviceId: devices[0]?.id ?? "",
-    period: defaultPeriod,
-    amounts: {},
-  };
 
-  const [draft, setDraft] = useState<DraftState>(() => {
-    if (typeof window === "undefined") return defaultDraft;
-    if (submitted) {
-      try { window.localStorage.removeItem(storageKey); } catch {}
-      return defaultDraft;
-    }
+  useEffect(() => {
+    if (!submitted) return;
     try {
-      const raw = window.localStorage.getItem(storageKey);
-      if (!raw) return defaultDraft;
-      const parsed = JSON.parse(raw) as Partial<DraftState>;
+      window.localStorage.removeItem(storageKey);
+      window.dispatchEvent(new Event(DRAFT_EVENT));
+    } catch {}
+  }, [storageKey, submitted]);
+
+  const rawStored = useSyncExternalStore(
+    subscribeDraft,
+    () => {
+      try {
+        return window.localStorage.getItem(storageKey) ?? "";
+      } catch {
+        return "";
+      }
+    },
+    () => "",
+  );
+
+  const draft = useMemo<DraftState>(() => {
+    const fallback: DraftState = {
+      cashierName: "",
+      deviceId: devices[0]?.id ?? "",
+      period: defaultPeriod,
+      amounts: {},
+    };
+    if (submitted || !rawStored) return fallback;
+    try {
+      const parsed = JSON.parse(rawStored) as Partial<DraftState>;
       const validDevice = devices.some((item) => item.id === parsed.deviceId)
         ? parsed.deviceId!
-        : defaultDraft.deviceId;
+        : fallback.deviceId;
       const validPeriod = parsed.period === "morning" || parsed.period === "night"
         ? parsed.period
-        : defaultDraft.period;
+        : fallback.period;
       return {
         cashierName: typeof parsed.cashierName === "string" ? parsed.cashierName : "",
         deviceId: validDevice,
@@ -62,43 +87,29 @@ export function CashierQuickForm({
         amounts: parsed.amounts && typeof parsed.amounts === "object" ? parsed.amounts : {},
       };
     } catch {
-      return defaultDraft;
+      return fallback;
     }
-  });
+  }, [rawStored, devices, defaultPeriod, submitted]);
 
-  useEffect(() => {
-    if (submitted) {
-      try { window.localStorage.removeItem(storageKey); } catch {}
-      return;
-    }
+  function writeDraft(next: DraftState) {
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(draft));
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
+      window.dispatchEvent(new Event(DRAFT_EVENT));
     } catch {}
-  }, [draft, storageKey, submitted]);
-
-  function updateField(patch: Partial<DraftState>) {
-    setDraft((prev) => ({ ...prev, ...patch }));
   }
 
-  function handleFormInput(event: React.FormEvent<HTMLFormElement>) {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement)) return;
-    if (target.name === "cashier_name") {
-      updateField({ cashierName: target.value });
-    } else if (/^(opening|received|spent|remaining):/.test(target.name)) {
-      const key = target.name;
-      const value = target.value;
-      setDraft((prev) => ({ ...prev, amounts: { ...prev.amounts, [key]: value } }));
-    }
+  function updateAmount(key: string, value: string) {
+    writeDraft({
+      ...draft,
+      amounts: { ...draft.amounts, [key]: value },
+    });
   }
 
   return (
     <form
-      key={submitted ? "submitted-reset" : "active-draft"}
       action={submitCashierQuickReport}
       className={styles.form}
       data-managed-submit
-      onInput={handleFormInput}
     >
       <input type="hidden" name="company_id" value={companyId} />
 
@@ -113,7 +124,8 @@ export function CashierQuickForm({
               required
               maxLength={120}
               placeholder="Enter your full name"
-              defaultValue={draft.cashierName}
+              value={draft.cashierName}
+              onChange={(event) => writeDraft({ ...draft, cashierName: event.target.value })}
             />
           </div>
           <CustomSelect
@@ -122,7 +134,7 @@ export function CashierQuickForm({
             name="device_id"
             defaultValue={draft.deviceId}
             options={devices.map((device) => ({ value: device.id, label: device.name }))}
-            onValueChange={(value) => updateField({ deviceId: value })}
+            onValueChange={(value) => writeDraft({ ...draft, deviceId: value })}
           />
           <CustomSelect
             key={`shift:${draft.period}`}
@@ -133,7 +145,7 @@ export function CashierQuickForm({
               { value: "morning", label: "Morning (8am–5pm)" },
               { value: "night", label: "Night (5pm–8am)" },
             ]}
-            onValueChange={(value) => updateField({ period: value })}
+            onValueChange={(value) => writeDraft({ ...draft, period: value })}
           />
         </div>
       </section>
@@ -156,7 +168,8 @@ export function CashierQuickForm({
                   min="0"
                   required
                   placeholder="0"
-                  defaultValue={draft.amounts[`opening:${type.id}`]}
+                  value={draft.amounts[`opening:${type.id}`] ?? ""}
+                  onValueChange={(val) => updateAmount(`opening:${type.id}`, val)}
                 />
               </div>
               <div className={styles.amountField}>
@@ -167,7 +180,8 @@ export function CashierQuickForm({
                   min="0"
                   required
                   placeholder="0"
-                  defaultValue={draft.amounts[`received:${type.id}`]}
+                  value={draft.amounts[`received:${type.id}`] ?? ""}
+                  onValueChange={(val) => updateAmount(`received:${type.id}`, val)}
                 />
               </div>
               <div className={styles.amountField}>
@@ -178,7 +192,8 @@ export function CashierQuickForm({
                   min="0"
                   required
                   placeholder="0"
-                  defaultValue={draft.amounts[`spent:${type.id}`]}
+                  value={draft.amounts[`spent:${type.id}`] ?? ""}
+                  onValueChange={(val) => updateAmount(`spent:${type.id}`, val)}
                 />
               </div>
               <div className={styles.amountField}>
@@ -189,7 +204,8 @@ export function CashierQuickForm({
                   min="0"
                   required
                   placeholder="0"
-                  defaultValue={draft.amounts[`remaining:${type.id}`]}
+                  value={draft.amounts[`remaining:${type.id}`] ?? ""}
+                  onValueChange={(val) => updateAmount(`remaining:${type.id}`, val)}
                 />
               </div>
             </div>
