@@ -32,14 +32,12 @@ export function CashierQuickForm({
   today,
   devices,
   types,
-  defaultPeriod,
   submitted,
 }: {
   companyId: string;
   today: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
-  defaultPeriod: string;
   submitted: boolean;
 }) {
   const storageKey = `cashier_quick_draft:${companyId}:${today}`;
@@ -68,7 +66,7 @@ export function CashierQuickForm({
     const fallback: DraftState = {
       cashierName: "",
       deviceId: devices[0]?.id ?? "",
-      period: defaultPeriod,
+      period: "",
       amounts: {},
     };
     if (submitted || !rawStored) return fallback;
@@ -79,7 +77,7 @@ export function CashierQuickForm({
         : fallback.deviceId;
       const validPeriod = parsed.period === "morning" || parsed.period === "night"
         ? parsed.period
-        : fallback.period;
+        : "";
       return {
         cashierName: typeof parsed.cashierName === "string" ? parsed.cashierName : "",
         deviceId: validDevice,
@@ -89,7 +87,7 @@ export function CashierQuickForm({
     } catch {
       return fallback;
     }
-  }, [rawStored, devices, defaultPeriod, submitted]);
+  }, [rawStored, devices, submitted]);
 
   function writeDraft(next: DraftState) {
     try {

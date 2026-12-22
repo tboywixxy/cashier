@@ -2,7 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { businessToday, currentShiftPeriod, shiftDisplayLabel } from "@/lib/format";
+import { businessToday, shiftDisplayLabel } from "@/lib/format";
 import { CashierQuickForm } from "./cashier-quick-form";
 import styles from "./cashier.module.css";
 
@@ -48,7 +48,6 @@ export default async function CashierQuickPage({
   const devices = (devicesResult.data ?? []) as { id: string; name: string }[];
   const types = (typesResult.data ?? []) as { id: string; name: string }[];
   const today = businessToday(company.timezone);
-  const defaultPeriod = currentShiftPeriod(company.timezone);
   const formattedDate = new Intl.DateTimeFormat("en-US", {
     weekday: "long",
     month: "long",
@@ -108,7 +107,6 @@ export default async function CashierQuickPage({
             today={today}
             devices={devices}
             types={types}
-            defaultPeriod={defaultPeriod}
             submitted={params.submitted === "1"}
           />
         )}

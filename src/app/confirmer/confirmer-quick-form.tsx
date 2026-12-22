@@ -33,14 +33,12 @@ export function ConfirmerQuickForm({
   today,
   devices,
   types,
-  defaultPeriod,
   submitted,
 }: {
   companyId: string;
   today: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
-  defaultPeriod: string;
   submitted: boolean;
 }) {
   const storageKey = `confirmer_quick_draft:${companyId}:${today}`;
@@ -68,7 +66,7 @@ export function ConfirmerQuickForm({
   const draft = useMemo<DraftState>(() => {
     const fallback: DraftState = {
       confirmerName: "",
-      period: defaultPeriod,
+      period: "",
       amounts: {},
     };
     if (submitted || !rawStored) return fallback;
@@ -76,7 +74,7 @@ export function ConfirmerQuickForm({
       const parsed = JSON.parse(rawStored) as Partial<DraftState>;
       const validPeriod = parsed.period === "morning" || parsed.period === "night"
         ? parsed.period
-        : fallback.period;
+        : "";
       return {
         confirmerName: typeof parsed.confirmerName === "string" ? parsed.confirmerName : "",
         period: validPeriod,
@@ -85,7 +83,7 @@ export function ConfirmerQuickForm({
     } catch {
       return fallback;
     }
-  }, [rawStored, defaultPeriod, submitted]);
+  }, [rawStored, submitted]);
 
   function writeDraft(next: DraftState) {
     try {
