@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from "react";
-import { adminEditStaffReport } from "@/app/actions";
+import { adminAcceptReportDifference, adminEditStaffReport } from "@/app/actions";
 import { AmountInput } from "@/components/amount-input";
 import { balanceCurrencySymbol } from "@/lib/amount-format";
 import styles from "./reconciliation.module.css";
@@ -27,6 +27,9 @@ export function AdminReportRow({
   expectedDisplay,
   remainingRaw,
   remainingDisplay,
+  differenceDisplay,
+  hasBalanceDifference,
+  accepted,
   receiptClass,
   balanceClass,
   editable,
@@ -51,12 +54,16 @@ export function AdminReportRow({
   expectedDisplay: string;
   remainingRaw?: string;
   remainingDisplay: string;
+  differenceDisplay: string;
+  hasBalanceDifference: boolean;
+  accepted: boolean;
   receiptClass: string;
   balanceClass: string;
   editable: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [saving, startTransition] = useTransition();
+  const [accepting, startAcceptTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const saveRequested = useRef(false);
   const id = useId();
@@ -72,7 +79,7 @@ export function AdminReportRow({
     saveRequested.current = false;
   }
   function save() {
-    if (saving || !formRef.current?.reportValidity()) return;
+    if (saving || accepting || !formRef.current?.reportValidity()) return;
     saveRequested.current = true;
     formRef.current.requestSubmit();
     saveRequested.current = false;
@@ -80,6 +87,21 @@ export function AdminReportRow({
   function submitAction(formData: FormData) {
     startTransition(async () => {
       await adminEditStaffReport(formData);
+      setEditing(false);
+    });
+  }
+  function acceptDifference() {
+    if (saving || accepting) return;
+    const data = new FormData();
+    data.set("stage", stage);
+    data.set("business_date", day);
+    data.set("period", period);
+    data.set("person_id", personId);
+    if (shiftId) data.set("shift_id", shiftId);
+    data.set("balance_type_id", typeId);
+    data.set("return_to", returnTo);
+    startAcceptTransition(async () => {
+      await adminAcceptReportDifference(data);
       setEditing(false);
     });
   }
@@ -138,11 +160,18 @@ export function AdminReportRow({
           </>
         ) : remainingDisplay}
       </td>
+      <td className={`${styles.number} ${balanceClass}`} data-label="Difference">
+        {differenceDisplay}
+        {hasBalanceDifference && accepted && <small className={styles.acceptedTag}>Accepted</small>}
+      </td>
       <td className={styles.actionCell}>
         {editable && (editing ? (
           <span className={styles.editActions}>
-            <button type="button" className={styles.saveAction} disabled={saving} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
-            <button type="button" className={styles.cancelAction} disabled={saving} onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" className={styles.saveAction} disabled={saving || accepting} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
+            {hasBalanceDifference && !accepted && (
+              <button type="button" className={styles.acceptAction} disabled={saving || accepting} aria-busy={accepting} onClick={acceptDifference}>{accepting && <span className="button-spinner" aria-hidden="true" />}{accepting ? "Accepting…" : "Accept difference"}</button>
+            )}
+            <button type="button" className={styles.cancelAction} disabled={saving || accepting} onClick={() => setEditing(false)}>Cancel</button>
           </span>
         ) : (
           <button type="button" className={styles.editAction} onClick={openEditor}>Edit</button>

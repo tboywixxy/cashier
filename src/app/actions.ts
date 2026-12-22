@@ -1022,6 +1022,24 @@ export async function adminEditStaffReport(form: FormData) {
   }, dashboardDestination(form.get("return_to"), "/dashboard"));
 }
 
+export async function adminAcceptReportDifference(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const stage = required(form.get("stage"), "Stage", 20);
+    if (stage !== "confirmer" && stage !== "cashier") throw new InputError("Invalid report type.");
+    const period = required(form.get("period"), "Shift", 20);
+    if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    fail((await supabase.rpc("admin_accept_report_difference", {
+      p_date: date(form.get("business_date")),
+      p_period: period,
+      p_stage: stage,
+      p_person: uuid(form.get("person_id"), "team member"),
+      p_shift: stage === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
+      p_type: uuid(form.get("balance_type_id"), "balance type"),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
 export async function finishSimpleCashierShift(form: FormData) {
   await perform(async () => {
     const { supabase, actor } = await requireActor(["cashier"]);

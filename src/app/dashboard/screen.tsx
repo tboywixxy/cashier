@@ -243,17 +243,29 @@ export default async function DashboardScreen({
         <span className="brand-full" aria-hidden="true">E-Dollar<small>Group</small></span>
         <Image className="brand-symbol" src="/brand/e-dollar-mark.png" alt="" width={56} height={56} priority />
       </Link>}
-      navigation={<>
+      navigation={(() => {
+        const preserved = new URLSearchParams();
+        if (actor.role === "company_admin") {
+          if (params.shift === "morning" || params.shift === "night") preserved.set("shift", params.shift);
+          if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)) preserved.set("date", params.date);
+        }
+        const overviewHref = preserved.size ? `/dashboard?${preserved.toString()}` : "/dashboard";
+        const deviceHref = (deviceId: string) => {
+          const query = new URLSearchParams(preserved);
+          query.set("device", deviceId);
+          return `/dashboard?${query.toString()}`;
+        };
+        return <>
           <Link
             className={`sidebar-link${(section === "overview" && (actor.role === "cashier" || !selectedDevice)) || (actor.role === "company_admin" && section === "cashiers") ? " active" : ""}`}
-            href="/dashboard"
+            href={overviewHref}
           >
             <LayoutDashboard size={19} /><span className="sidebar-link-label">{actor.role === "cashier" ? "My shift" : actor.role === "company_admin" ? "Confirmer report" : actor.role === "confirmer" ? "To boss" : "Overview"}</span>
           </Link>
           {(actor.role === "confirmer" || actor.role === "company_admin") && sidebarDevices.map((item) => <Link
             key={item.id}
             className={`sidebar-link${selectedDevice?.id === item.id ? " active" : ""}`}
-            href={`/dashboard?device=${item.id}`}
+            href={deviceHref(item.id)}
           ><Monitor size={19} /><span className="sidebar-link-label">{item.name}</span></Link>)}
           {actor.role === "cashier" && <Link className={`sidebar-link${section === "history" ? " active" : ""}`} href="/dashboard/history"><History size={19} /><span className="sidebar-link-label">History</span></Link>}
           {actor.role === "company_admin" && (
@@ -278,7 +290,8 @@ export default async function DashboardScreen({
           >
             <UserRound size={19} /><span className="sidebar-link-label">Profile</span>
           </Link></details>
-        </>}
+        </>;
+      })()}
       footer={<Link className="sidebar-footer profile-shortcut" href="/dashboard/profile" aria-label="View your profile">
           <span className="avatar">
             {actor.full_name.trim().charAt(0).toUpperCase()}

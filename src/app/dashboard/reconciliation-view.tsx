@@ -30,7 +30,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
   if (actor.role !== "company_admin" || !actor.company_id) throw new Error("Company administrator access required.");
   const day = validDay(date) ? date! : businessToday(company.timezone);
   const period = shift === "morning" || shift === "night" ? shift : "all";
-  const [types, people, fundings, allocations, shifts, reports, wallets, devices] = await Promise.all([
+  const [types, people, fundings, allocations, shifts, reports, wallets, devices, acceptedResult] = await Promise.all([
     readAll<MoneyType>((a, b) => supabase.from("balance_types").select("id,name,active").eq("company_id", actor.company_id).order("id").range(a, b)),
     readAll<Person>((a, b) => supabase.from("profiles").select("id,full_name,role,active").eq("company_id", actor.company_id).order("id").range(a, b)),
     readAll<Transfer>((a, b) => supabase.from("fundings_app").select("id,confirmer_id,balance_type_id,amount,period,created_by,created_at,business_date,reference,notes").eq("company_id", actor.company_id).eq("business_date", day).order("id").range(a, b)),
@@ -39,7 +39,10 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
     readAll<MoneyReport>((a, b) => supabase.rpc("staff_daily_money_summary", { p_date: day, p_shift: null }).order("actor_id").order("shift_id").order("period").order("balance_type_id").range(a, b)),
     readAll<Wallet>((a, b) => supabase.rpc("simple_cashier_wallet_summary", { p_date: day, p_shift: null }).order("shift_id").order("balance_type_id").range(a, b)),
     readAll<{ id: string; name: string }>((a, b) => supabase.from("devices").select("id,name").eq("company_id", actor.company_id).order("id").range(a, b)),
+    supabase.from("accepted_report_differences").select("stage,period,person_id,shift_id,balance_type_id").eq("company_id", actor.company_id).eq("business_date", day),
   ]);
+  const acceptedRows = acceptedResult.error ? [] : (acceptedResult.data ?? []) as { stage: string; period: string; person_id: string; shift_id: string | null; balance_type_id: string }[];
+  const acceptedKeys = new Set(acceptedRows.map((entry) => JSON.stringify([entry.stage, entry.period, entry.person_id, entry.shift_id ?? null, entry.balance_type_id])));
   const ids = [...fundings, ...allocations].map((entry) => entry.id);
   const corrections = await latestTransferCorrections(supabase, ids);
   const excluded = new Set<string>();
@@ -60,10 +63,16 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
   const periodName = (value: string) => value === "unknown" ? "Unknown shift" : shiftDisplayLabel(value);
   const sorted = rows.filter((row) => !deviceId || row.shift?.device_id === deviceId)
     .sort((a, b) => personName(a.personId).localeCompare(personName(b.personId)) || a.period.localeCompare(b.period) || typeName(a.typeId).localeCompare(typeName(b.typeId)));
+  function isAccepted(row: Comparison) {
+    return acceptedKeys.has(JSON.stringify([row.stage, row.period, row.personId, row.shift?.id ?? null, row.typeId]));
+  }
   function amountClass(row: Comparison, check: "receipt" | "balance") {
     if (!row.report || row.issues.length) return "";
     const value = check === "receipt" ? row.difference : row.balanceDifference;
-    return value === BigInt(0) ? styles.amountMatched : value === null ? "" : styles.amountDifference;
+    if (value === null) return "";
+    if (value === BigInt(0)) return styles.amountMatched;
+    if (check === "balance" && isAccepted(row)) return styles.amountAccepted;
+    return styles.amountDifference;
   }
   const returnTo = deviceId
     ? `/dashboard?device=${deviceId}&shift=${period === "all" ? "morning" : period}&date=${day}`
@@ -86,12 +95,15 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
             {stage === "confirmer" ? <th scope="col" className={styles.number}>Confirmer reported sent to cashiers</th> : <th scope="col" className={styles.number}>Cashier reported spent</th>}
             <th scope="col" className={styles.number}>Expected closing</th>
             <th scope="col" className={styles.number}>{stage === "confirmer" ? "Confirmer reported closing balance" : "Cashier reported closing balance"}</th>
+            <th scope="col" className={styles.number}>Difference</th>
             <th scope="col"><span className="sr-only">Edit</span></th>
           </tr></thead>
           <tbody>{entries.length ? entries.map((row) => {
             const name = typeName(row.typeId);
             const outgoingTotal = row.outgoing.filter((entry) => !excluded.has(entry.id)).reduce((total, entry) => total + cents(corrections.get(entry.id) ?? entry.amount), BigInt(0));
             const canEdit = (row.period === "morning" || row.period === "night") && (stage === "confirmer" || (!!row.shift && !!row.shift.cashier_id));
+            const absDiff = row.balanceDifference === null ? null : row.balanceDifference < BigInt(0) ? -row.balanceDifference : row.balanceDifference;
+            const accepted = isAccepted(row);
             return <tr key={row.key}>
               <th scope="row">{personName(row.personId)}{row.shift && <small>{devices.find((device) => device.id === row.shift?.device_id)?.name ?? "Unknown device"}</small>}</th>
               <td className={styles.shiftCell}>{periodName(row.period)}</td>
@@ -117,12 +129,15 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
                 expectedDisplay={row.expectedClosing !== null ? show(row.expectedClosing, row.typeId) : "—"}
                 remainingRaw={row.report?.remaining}
                 remainingDisplay={row.report ? formatBalanceAmount(row.report.remaining, name) : "—"}
+                differenceDisplay={absDiff !== null ? show(absDiff, row.typeId) : "—"}
+                hasBalanceDifference={absDiff !== null && absDiff !== BigInt(0)}
+                accepted={accepted}
                 receiptClass={amountClass(row, "receipt")}
                 balanceClass={amountClass(row, "balance")}
                 editable={canEdit}
               />
             </tr>;
-          }) : <tr><td colSpan={10} className={styles.empty}>No records for this date and shift.</td></tr>}</tbody>
+          }) : <tr><td colSpan={11} className={styles.empty}>No records for this date and shift.</td></tr>}</tbody>
         </table>
       </div>
     </section>;
