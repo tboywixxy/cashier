@@ -10,9 +10,6 @@ export default async function Home() {
   const adminHref = actor && (actor.role === "company_admin" || actor.role === "platform_admin")
     ? "/dashboard"
     : "/login?role=admin";
-  const confirmerHref = actor?.role === "confirmer"
-    ? "/dashboard"
-    : "/login?role=confirmer";
 
   return (
     <main className={loginStyles.page}>
@@ -43,13 +40,13 @@ export default async function Home() {
               </span>
               <ArrowRight className={styles.roleArrow} size={18} aria-hidden="true" />
             </Link>
-            <Link href={confirmerHref} className={styles.roleCard}>
+            <Link href="/confirmer" className={styles.roleCard}>
               <span className={styles.roleIcon} aria-hidden="true">
                 <UserCheck size={22} />
               </span>
               <span className={styles.roleText}>
                 <strong>Confirmer</strong>
-                <span>Record funds received and sent to devices</span>
+                <span>Submit funds received and sent to devices directly</span>
               </span>
               <ArrowRight className={styles.roleArrow} size={18} aria-hidden="true" />
             </Link>
