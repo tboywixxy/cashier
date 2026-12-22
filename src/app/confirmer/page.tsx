@@ -71,9 +71,9 @@ export default async function ConfirmerQuickPage({
     <main className={styles.page}>
       <div className={styles.shell}>
         <div className={styles.topbar}>
-          <Link href="/" className={styles.brand} aria-label="E-Dollar Group home">
+          <Link href="/" className={styles.brand} aria-label="EDOLLAR Group home">
             <Image src="/brand/e-dollar-mark.png" alt="" width={40} height={44} priority />
-            <span>E-Dollar<small>Group</small></span>
+            <span>EDOLLAR<small>Group</small></span>
           </Link>
           <Link href="/" className={styles.backLink}>
             <ArrowLeft size={16} aria-hidden="true" /> Change role

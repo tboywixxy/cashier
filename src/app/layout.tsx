@@ -6,7 +6,7 @@ import "@fontsource-variable/inter";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "E-Dollar Group | Cashier Records",
+  title: "EDOLLAR Group | Cashier Records",
   description: "Daily cashier records for teams",
 };
 export default function RootLayout({

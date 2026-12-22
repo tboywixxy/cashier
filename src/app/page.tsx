@@ -23,7 +23,7 @@ export default async function Home() {
             priority
           />
           <span>
-            E-Dollar<small>Group</small>
+            EDOLLAR<small>Group</small>
           </span>
         </div>
         <div className={loginStyles.content}>

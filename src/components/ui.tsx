@@ -7,7 +7,7 @@ import { ExportLinks as ExportLinksClient } from "@/components/export-links";
 export function Brand() {
   return (
     <div className="brand brand-graphic">
-      <Image src="/brand/e-dollar-full.png" alt="E-Dollar Group" width={360} height={120} priority />
+      <Image src="/brand/e-dollar-full.png" alt="EDOLLAR Group" width={360} height={120} priority />
     </div>
   );
 }

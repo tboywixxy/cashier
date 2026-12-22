@@ -119,7 +119,7 @@ export function AdminReportRow({
             <input type="hidden" name="balance_type_id" value={typeId} />
             <input type="hidden" name="return_to" value={returnTo} />
             <label className="sr-only" htmlFor={`${id}-opening`}>{stage === "confirmer" ? "Confirmer reported opening balance" : "Cashier reported opening balance"} ({symbol})</label>
-            <AmountInput id={`${id}-opening`} name="opening" min="0" required defaultValue={openingRaw ?? undefined} className={styles.editInput} placeholder="0" />
+            <AmountInput id={`${id}-opening`} name="opening" min="0" defaultValue={openingRaw ?? undefined} className={styles.editInput} placeholder="0" />
           </form>
         ) : openingDisplay}
       </td>
@@ -127,7 +127,7 @@ export function AdminReportRow({
         {editing ? (
           <>
             <label className="sr-only" htmlFor={`${id}-sent`}>{stage === "confirmer" ? "Admin sent" : "Confirmer reported sent"} ({symbol})</label>
-            <AmountInput id={`${id}-sent`} name="sent" form={id} min="0" required defaultValue={sentRaw} className={styles.editInput} placeholder="0" />
+            <AmountInput id={`${id}-sent`} name="sent" form={id} min="0" defaultValue={sentRaw} className={styles.editInput} placeholder="0" />
           </>
         ) : sentDisplay}
       </td>
@@ -135,7 +135,7 @@ export function AdminReportRow({
         {editing ? (
           <>
             <label className="sr-only" htmlFor={`${id}-received`}>{stage === "confirmer" ? "Confirmer reported received" : "Cashier reported received"} ({symbol})</label>
-            <AmountInput id={`${id}-received`} name="received" form={id} min="0" required defaultValue={receivedRaw} className={styles.editInput} placeholder="0" />
+            <AmountInput id={`${id}-received`} name="received" form={id} min="0" defaultValue={receivedRaw} className={styles.editInput} placeholder="0" />
           </>
         ) : receivedDisplay}
       </td>
@@ -146,7 +146,7 @@ export function AdminReportRow({
           {editing ? (
             <>
               <label className="sr-only" htmlFor={`${id}-spent`}>Cashier reported spent ({symbol})</label>
-              <AmountInput id={`${id}-spent`} name="spent" form={id} min="0" required defaultValue={spentRaw ?? undefined} className={styles.editInput} placeholder="0" />
+              <AmountInput id={`${id}-spent`} name="spent" form={id} min="0" defaultValue={spentRaw ?? undefined} className={styles.editInput} placeholder="0" />
             </>
           ) : spentDisplay}
         </td>
@@ -156,7 +156,7 @@ export function AdminReportRow({
         {editing ? (
           <>
             <label className="sr-only" htmlFor={`${id}-remaining`}>{stage === "confirmer" ? "Confirmer reported closing balance" : "Cashier reported closing balance"} ({symbol})</label>
-            <AmountInput id={`${id}-remaining`} name="remaining" form={id} min="0" required defaultValue={remainingRaw} className={styles.editInput} placeholder="0" />
+            <AmountInput id={`${id}-remaining`} name="remaining" form={id} min="0" defaultValue={remainingRaw} className={styles.editInput} placeholder="0" />
           </>
         ) : remainingDisplay}
       </td>

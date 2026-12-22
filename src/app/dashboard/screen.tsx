@@ -239,8 +239,8 @@ export default async function DashboardScreen({
           </form>
           </div>
       </>}
-      brand={<Link className="company-brand" href="/dashboard" aria-label="E-Dollar Group dashboard">
-        <span className="brand-full" aria-hidden="true">E-Dollar<small>Group</small></span>
+      brand={<Link className="company-brand" href="/dashboard" aria-label="EDOLLAR Group dashboard">
+        <span className="brand-full" aria-hidden="true">EDOLLAR<small>Group</small></span>
         <Image className="brand-symbol" src="/brand/e-dollar-mark.png" alt="" width={56} height={56} priority />
       </Link>}
       navigation={(() => {

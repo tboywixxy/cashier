@@ -1007,17 +1007,21 @@ export async function adminEditStaffReport(form: FormData) {
     if (stage !== "confirmer" && stage !== "cashier") throw new InputError("Invalid report type.");
     const period = required(form.get("period"), "Shift", 20);
     if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    const amountOrZero = (value: FormDataEntryValue | null) => {
+      const raw = typeof value === "string" ? value.trim() : "";
+      return raw === "" ? "0" : amount(raw, true);
+    };
     fail((await supabase.rpc("admin_edit_staff_report", {
       p_date: date(form.get("business_date")),
       p_period: period,
       p_person: uuid(form.get("person_id"), "team member"),
       p_shift: stage === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
       p_type: uuid(form.get("balance_type_id"), "balance type"),
-      p_opening: amount(form.get("opening"), true),
-      p_received: amount(form.get("received"), true),
-      p_remaining: amount(form.get("remaining"), true),
-      p_spent: stage === "cashier" ? amount(form.get("spent"), true) : null,
-      p_sent: amount(form.get("sent"), true),
+      p_opening: amountOrZero(form.get("opening")),
+      p_received: amountOrZero(form.get("received")),
+      p_remaining: amountOrZero(form.get("remaining")),
+      p_spent: stage === "cashier" ? amountOrZero(form.get("spent")) : null,
+      p_sent: amountOrZero(form.get("sent")),
     })).error);
   }, dashboardDestination(form.get("return_to"), "/dashboard"));
 }
