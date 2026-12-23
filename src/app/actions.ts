@@ -1007,6 +1007,10 @@ export async function adminEditStaffReport(form: FormData) {
     if (stage !== "confirmer" && stage !== "cashier") throw new InputError("Invalid report type.");
     const period = required(form.get("period"), "Shift", 20);
     if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    const rawPerson = form.get("person_id");
+    const personId = stage === "cashier" && (rawPerson === "unclaimed" || rawPerson === "" || rawPerson === null)
+      ? null
+      : uuid(rawPerson, "team member");
     const amountOrZero = (value: FormDataEntryValue | null) => {
       const raw = typeof value === "string" ? value.trim() : "";
       return raw === "" ? "0" : amount(raw, true);
@@ -1014,7 +1018,7 @@ export async function adminEditStaffReport(form: FormData) {
     fail((await supabase.rpc("admin_edit_staff_report", {
       p_date: date(form.get("business_date")),
       p_period: period,
-      p_person: uuid(form.get("person_id"), "team member"),
+      p_person: personId,
       p_shift: stage === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
       p_type: uuid(form.get("balance_type_id"), "balance type"),
       p_opening: amountOrZero(form.get("opening")),
@@ -1033,11 +1037,15 @@ export async function adminAcceptReportDifference(form: FormData) {
     if (stage !== "confirmer" && stage !== "cashier") throw new InputError("Invalid report type.");
     const period = required(form.get("period"), "Shift", 20);
     if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    const rawPerson = form.get("person_id");
+    const personId = stage === "cashier" && (rawPerson === "unclaimed" || rawPerson === "" || rawPerson === null)
+      ? null
+      : uuid(rawPerson, "team member");
     fail((await supabase.rpc("admin_accept_report_difference", {
       p_date: date(form.get("business_date")),
       p_period: period,
       p_stage: stage,
-      p_person: uuid(form.get("person_id"), "team member"),
+      p_person: personId,
       p_shift: stage === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
       p_type: uuid(form.get("balance_type_id"), "balance type"),
     })).error);

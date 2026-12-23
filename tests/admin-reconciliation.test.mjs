@@ -115,3 +115,19 @@ test("opening balance and cashier money spent calculate expected closing and fla
   assert.equal(cashierOdd.balanceDifference, 1050n);
   assert.equal(cashierOdd.status, "difference");
 });
+
+test("unclaimed cashier shifts merge admin-edited reports cleanly without mismatch issues", () => {
+  const unclaimedShift = { id: "s-open", device_id: "d3", cashier_id: null, period: "night", status: "assigned" };
+  const rows = build({
+    shifts: [unclaimedShift],
+    allocations: [{ id: "a-open", created_by: "c1", cashier_id: null, amount: "798", device_shift_id: "s-open", balance_type_id: "mtn" }],
+    reports: [{ actor_id: null, shift_id: "s-open", period: "night", balance_type_id: "mtn", opening: "100", received: "798", spent: "50", remaining: "848" }],
+  });
+  const cashierRow = rows.find((entry) => entry.stage === "cashier");
+  assert.equal(cashierRow.personId, "unclaimed");
+  assert.equal(cashierRow.issues.length, 0);
+  assert.equal(cashierRow.sent, 79800n);
+  assert.equal(cashierRow.expectedClosing, 84800n);
+  assert.equal(cashierRow.balanceDifference, 0n);
+  assert.equal(cashierRow.status, "matched");
+});

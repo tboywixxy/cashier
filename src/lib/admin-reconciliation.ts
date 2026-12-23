@@ -9,7 +9,7 @@ export type Transfer = {
   reference?: string | null; notes?: string | null;
 };
 export type Shift = { id: string; device_id: string; cashier_id: string | null; period: string; status: string };
-export type MoneyReport = { actor_id: string; shift_id: string | null; period: string; balance_type_id: string; opening?: string | null; received: string; remaining: string; spent?: string | null; reported_at: string };
+export type MoneyReport = { actor_id: string | null; shift_id: string | null; period: string; balance_type_id: string; opening?: string | null; received: string; remaining: string; spent?: string | null; reported_at: string };
 export type Wallet = { shift_id: string; balance_type_id: string; opening: string | null; received: string; last_wallet: string | null };
 export type Comparison = {
   key: string; stage: "confirmer" | "cashier"; personId: string; period: string;
@@ -72,10 +72,13 @@ export function buildReconciliation(input: ReconciliationInput): Comparison[] {
   }
   for (const report of reports) {
     const shift = report.shift_id ? shiftMap.get(report.shift_id) : undefined;
-    const target = row(report.shift_id ? "cashier" : "confirmer", report.actor_id, report.period, report.balance_type_id, shift, report.shift_id ?? undefined);
+    const reportPersonId = report.shift_id
+      ? (shift?.cashier_id ?? report.actor_id ?? "unclaimed")
+      : (report.actor_id ?? "unclaimed");
+    const target = row(report.shift_id ? "cashier" : "confirmer", reportPersonId, report.period, report.balance_type_id, shift, report.shift_id ?? undefined);
     if (target.report) throw new Error("More than one latest report was returned for the same person, shift and money type.");
     target.report = report;
-    if (report.shift_id && (!shift || shift.cashier_id !== report.actor_id || shift.period !== report.period)) target.issues.push("Report does not match its cashier shift.");
+    if (report.shift_id && (!shift || (report.actor_id !== null && shift.cashier_id !== report.actor_id) || shift.period !== report.period)) target.issues.push("Report does not match its cashier shift.");
   }
   return [...rows.values()].map((item) => {
     if (item.period !== "morning" && item.period !== "night") item.issues.push("Shift is unknown; this record cannot be assigned to Morning or Night.");

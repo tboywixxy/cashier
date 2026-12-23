@@ -41,8 +41,10 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
     readAll<{ id: string; name: string }>((a, b) => supabase.from("devices").select("id,name").eq("company_id", actor.company_id).order("id").range(a, b)),
     supabase.from("accepted_report_differences").select("stage,period,person_id,shift_id,balance_type_id").eq("company_id", actor.company_id).eq("business_date", day),
   ]);
-  const acceptedRows = acceptedResult.error ? [] : (acceptedResult.data ?? []) as { stage: string; period: string; person_id: string; shift_id: string | null; balance_type_id: string }[];
-  const acceptedKeys = new Set(acceptedRows.map((entry) => JSON.stringify([entry.stage, entry.period, entry.person_id, entry.shift_id ?? null, entry.balance_type_id])));
+  const acceptedRows = acceptedResult.error ? [] : (acceptedResult.data ?? []) as { stage: string; period: string; person_id: string | null; shift_id: string | null; balance_type_id: string }[];
+  const acceptedKey = (stageName: string, shiftPeriod: string, personId: string | null, shiftId: string | null, typeId: string) =>
+    JSON.stringify(stageName === "cashier" && shiftId ? [stageName, shiftPeriod, shiftId, typeId] : [stageName, shiftPeriod, personId ?? "unclaimed", null, typeId]);
+  const acceptedKeys = new Set(acceptedRows.map((entry) => acceptedKey(entry.stage, entry.period, entry.person_id, entry.shift_id ?? null, entry.balance_type_id)));
   const ids = [...fundings, ...allocations].map((entry) => entry.id);
   const corrections = await latestTransferCorrections(supabase, ids);
   const excluded = new Set<string>();
@@ -64,7 +66,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
   const sorted = rows.filter((row) => !deviceId || row.shift?.device_id === deviceId)
     .sort((a, b) => personName(a.personId).localeCompare(personName(b.personId)) || a.period.localeCompare(b.period) || typeName(a.typeId).localeCompare(typeName(b.typeId)));
   function isAccepted(row: Comparison) {
-    return acceptedKeys.has(JSON.stringify([row.stage, row.period, row.personId, row.shift?.id ?? null, row.typeId]));
+    return acceptedKeys.has(acceptedKey(row.stage, row.period, row.personId, row.shift?.id ?? null, row.typeId));
   }
   function amountClass(row: Comparison, check: "receipt" | "balance") {
     if (!row.report || row.issues.length) return "";
@@ -101,7 +103,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
           <tbody>{entries.length ? entries.map((row) => {
             const name = typeName(row.typeId);
             const outgoingTotal = row.outgoing.filter((entry) => !excluded.has(entry.id)).reduce((total, entry) => total + cents(corrections.get(entry.id) ?? entry.amount), BigInt(0));
-            const canEdit = (row.period === "morning" || row.period === "night") && (stage === "confirmer" || (!!row.shift && !!row.shift.cashier_id));
+            const canEdit = (row.period === "morning" || row.period === "night") && (stage === "confirmer" || !!row.shift);
             const absDiff = row.balanceDifference === null ? null : row.balanceDifference < BigInt(0) ? -row.balanceDifference : row.balanceDifference;
             const accepted = isAccepted(row);
             return <tr key={row.key}>

@@ -167,15 +167,31 @@ test('new transfers count immediately and save sender-entered before and after b
     assert.deepEqual(adminEditedCashier,{opening:'6.00',received:'2.00',spent:'1.50',remaining:'6.50'});
     assert.equal((await as(admin,'select actual_closing from public.device_shift_balances where shift_id=$1 and balance_type_id=$2',[customShift,customType])).rows[0].actual_closing,'6.50');
     assert.equal((await as(admin,'select amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,device3,customType])).rows[0].amount,'2.00');
-    // Unassigned (open) device shifts: confirmer sends to any device before a cashier claims it, then cashier claims & submits.
+    // Unassigned (open) device shifts: confirmer sends to any device before a cashier claims it,
+    // admin can edit and accept differences while unclaimed, then cashier can claim it cleanly.
     const openDevice = (await as(admin,"select public.add_device('Open Device') as id")).rows[0].id;
     await as(confirmer,'select public.record_device_allocation($1,$2,$3,$4,$5,$6)',[id(105),openDevice,'night',today,type,'25']);
     const unclaimedRow = (await as(admin,'select cashier_id,amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,openDevice,type])).rows[0];
     assert.deepEqual(unclaimedRow,{cashier_id:null,amount:'25.00'});
+    const unclaimedShiftId = (await as(admin,'select id from public.device_shifts where device_id=$1 and business_date=$2 and period=$3',[openDevice,today,'night'])).rows[0].id;
+    await as(admin,'select public.admin_edit_staff_report($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[today,'night',null,unclaimedShiftId,type,'10','20','18','12','20']);
+    assert.deepEqual(
+      (await as(admin,'select actor_id,opening,received,spent,remaining from public.staff_daily_money_summary($1,$2) where balance_type_id=$3',[today,unclaimedShiftId,type])).rows,
+      [{actor_id:null,opening:'10.00',received:'20.00',spent:'12.00',remaining:'18.00'}],
+    );
+    assert.equal((await as(admin,'select amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,openDevice,type])).rows[0].amount,'20.00');
+    await as(admin,'select public.admin_edit_staff_report($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[today,'night',null,unclaimedShiftId,type,'10','25','20','12','25']);
+    assert.equal((await as(admin,'select amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,openDevice,type])).rows[0].amount,'25.00');
+    await as(admin,'select public.admin_accept_report_difference($1,$2,$3,$4,$5,$6)',[today,'night','cashier',null,unclaimedShiftId,type]);
+    assert.equal((await as(admin,'select count(*)::int as count from public.accepted_report_differences where shift_id=$1 and person_id is null and balance_type_id=$2',[unclaimedShiftId,type])).rows[0].count,1);
     const openShiftId = (await as(cashier,'select public.start_open_cashier_shift($1,$2,$3) as id',[openDevice,'night',today])).rows[0].id;
-    assert.ok(openShiftId);
+    assert.equal(openShiftId,unclaimedShiftId);
     const claimedRow = (await as(admin,'select cashier_id,amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,openDevice,type])).rows[0];
     assert.deepEqual(claimedRow,{cashier_id:cashier,amount:'25.00'});
+    assert.deepEqual(
+      (await as(admin,'select actor_id,opening,received,spent,remaining from public.staff_daily_money_summary($1,$2) where balance_type_id=$3',[today,unclaimedShiftId,type])).rows,
+      [{actor_id:cashier,opening:'10.00',received:'25.00',spent:'12.00',remaining:'20.00'}],
+    );
     const secondCashier = id(106);
     await db.exec(`insert into auth.users(id) values ('${secondCashier}'); insert into public.profiles(id,company_id,full_name,email,role) values ('${secondCashier}','${company}','Second Cashier','cashier2@example.test','cashier');`);
     await assert.rejects(as(secondCashier,'select public.start_open_cashier_shift($1,$2,$3)',[openDevice,'night',today]),/already been claimed/);
