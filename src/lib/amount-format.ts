@@ -17,7 +17,8 @@ export function balanceCurrencySymbol(typeName: string | null | undefined): stri
   switch (typeName?.trim().toLowerCase()) {
     case "naira": return "₦";
     case "mtn":
-    case "voda": return "GH₵";
+    case "voda":
+    case "telecel": return "GH₵";
     default: return "";
   }
 }

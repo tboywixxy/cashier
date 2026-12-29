@@ -12,6 +12,7 @@ const roleNames: Record<Actor["role"], string> = {
   company_admin: "Admin",
   confirmer: "Confirmer",
   cashier: "Cashier",
+  customer_care: "Customer Care",
 };
 
 export async function ProfileView({

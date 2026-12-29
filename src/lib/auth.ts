@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
-export type Role = "platform_admin" | "company_admin" | "confirmer" | "cashier";
+export type Role = "platform_admin" | "company_admin" | "confirmer" | "cashier" | "customer_care";
 export type Actor = {
   id: string;
   company_id: string | null;

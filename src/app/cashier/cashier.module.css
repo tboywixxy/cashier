@@ -128,8 +128,90 @@
 }
 
 .symbol[data-type="mtn"] { background: #fff4cb; color: #815900; }
-.symbol[data-type="voda"] { background: #ffebeb; color: #b62732; }
+.symbol[data-type="voda"],
+.symbol[data-type="telecel"] { background: #ffebeb; color: #b62732; }
 .symbol[data-type="naira"] { background: #e6f6ef; color: #157050; }
+
+.modeTabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 6px;
+}
+
+.modeTab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: calc(var(--radius-card) - 4px);
+  font-size: .92rem;
+  font-weight: 640;
+  color: var(--muted);
+  text-decoration: none;
+  transition: background .15s ease, color .15s ease;
+}
+
+.modeTab:hover {
+  background: var(--surface-subtle, #f7f9fc);
+  color: var(--navy);
+}
+
+.modeTabActive {
+  background: var(--accent);
+  color: #fff;
+}
+
+.modeTabActive:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.slotGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.slotTile {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--surface-subtle, #f7f9fc);
+  display: grid;
+  gap: 4px;
+}
+
+.slotTileDone {
+  border-color: #bfe3cf;
+  background: #f2fbf6;
+}
+
+.slotTilePartial {
+  border-color: #f3d693;
+  background: #fffbf0;
+}
+
+.slotHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: .86rem;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.slotDetail {
+  font-size: .8rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
 
 .selectGrid {
   display: grid;
@@ -183,5 +265,5 @@
 @media (max-width: 640px) {
   .page { padding: 14px 12px 36px; }
   .headerCard, .card, .submitCard { padding: 16px; }
-  .selectGrid, .amountGrid { grid-template-columns: 1fr; }
+  .selectGrid, .amountGrid, .slotGrid { grid-template-columns: 1fr; }
 }

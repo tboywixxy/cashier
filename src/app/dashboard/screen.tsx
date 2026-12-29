@@ -4,10 +4,12 @@ import Link from "next/link";
 import Image from "next/image";
 import { notFound, redirect } from "next/navigation";
 import {
+  Headset,
   History,
   Monitor,
   LayoutDashboard,
   Settings2,
+  Smartphone,
   UserRound,
 } from "lucide-react";
 import {
@@ -35,10 +37,11 @@ import { SimpleShiftsView } from "./simple-shifts-view";
 import { SimpleCashierView } from "./simple-cashier-view";
 import { SimpleConfirmerView } from "./simple-confirmer-view";
 import { SimpleAdminView } from "./simple-admin-view";
+import { BossRemittancesView } from "./boss-remittances-panel";
 import { DetectCompanyTimezone } from "@/components/detect-company-timezone";
 
 export type AdminSection =
-  "overview" | "cashiers" | "reconciliation" | "shifts" | "operations" | "team" | "settings" | "activity" | "profile" | "history";
+  "overview" | "cashiers" | "reconciliation" | "shifts" | "operations" | "team" | "settings" | "activity" | "profile" | "history" | "telecel" | "customer-care";
 
 async function DashboardPanels({
   supabase,
@@ -92,6 +95,8 @@ async function DashboardPanels({
         : await PlatformView({ supabase, tab: platformTab });
     } else if (section === "shifts" && actor.role === "company_admin" && company) {
       content = await SimpleShiftsView({ supabase, actor });
+    } else if ((section === "telecel" || section === "customer-care") && actor.role === "company_admin" && company) {
+      content = await BossRemittancesView({ supabase, actor, company, mode: section, date: date ?? testDate, tab });
     } else if (actor.role === "company_admin" && company && (section === "overview" || section === "operations" || section === "cashiers")) {
       content = await SimpleAdminView({ supabase, actor, company, section, date: date ?? testDate, shift, deviceId: device });
     } else if (actor.role === "company_admin") {
@@ -215,6 +220,8 @@ export default async function DashboardScreen({
             activity: "Activity history",
             profile: "Your profile",
             history: "Shift history",
+            telecel: "Telecel report",
+            "customer-care": "Customer Care MTN",
           }[section]
         : actor.role === "confirmer"
           ? section === "activity" ? "Activity history" : selectedDevice?.name ?? "To boss"
@@ -270,6 +277,18 @@ export default async function DashboardScreen({
           {actor.role === "cashier" && <Link className={`sidebar-link${section === "history" ? " active" : ""}`} href="/dashboard/history"><History size={19} /><span className="sidebar-link-label">History</span></Link>}
           {actor.role === "company_admin" && (
             <>
+              <Link
+                className={`sidebar-link${section === "telecel" ? " active" : ""}`}
+                href={params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? `/dashboard/telecel?date=${params.date}` : "/dashboard/telecel"}
+              >
+                <Smartphone size={19} /><span className="sidebar-link-label">Telecel report</span>
+              </Link>
+              <Link
+                className={`sidebar-link${section === "customer-care" ? " active" : ""}`}
+                href={params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? `/dashboard/customer-care?date=${params.date}` : "/dashboard/customer-care"}
+              >
+                <Headset size={19} /><span className="sidebar-link-label">Customer Care MTN</span>
+              </Link>
               <Link
                 className={`sidebar-link${["settings", "shifts", "team"].includes(section) ? " active" : ""}`}
                 href="/dashboard/settings"

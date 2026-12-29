@@ -1,6 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, ShieldCheck, UserCheck, Wallet } from "lucide-react";
+import { ArrowRight, Headset, ShieldCheck, UserCheck, Wallet } from "lucide-react";
 import { getActor } from "@/lib/auth";
 import loginStyles from "./login/login.module.css";
 import styles from "./home.module.css";
@@ -46,7 +46,7 @@ export default async function Home() {
               </span>
               <span className={styles.roleText}>
                 <strong>Confirmer</strong>
-                <span>Submit funds received and sent to devices directly</span>
+                <span>Submit shift reports and Telecel sent to boss</span>
               </span>
               <ArrowRight className={styles.roleArrow} size={18} aria-hidden="true" />
             </Link>
@@ -57,6 +57,16 @@ export default async function Home() {
               <span className={styles.roleText}>
                 <strong>Cashier</strong>
                 <span>Submit your shift report directly</span>
+              </span>
+              <ArrowRight className={styles.roleArrow} size={18} aria-hidden="true" />
+            </Link>
+            <Link href="/customer-care" className={styles.roleCard}>
+              <span className={styles.roleIcon} aria-hidden="true">
+                <Headset size={22} />
+              </span>
+              <span className={styles.roleText}>
+                <strong>Customer Care</strong>
+                <span>Submit MTN money sent to boss (2 per shift)</span>
               </span>
               <ArrowRight className={styles.roleArrow} size={18} aria-hidden="true" />
             </Link>

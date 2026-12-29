@@ -3,7 +3,9 @@ import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { businessToday } from "@/lib/format";
+import type { RemittanceSlot } from "@/lib/boss-remittances";
 import { ConfirmerQuickForm } from "./confirmer-quick-form";
+import { ConfirmerTelecelForm, type TelecelSlotSummary } from "./confirmer-telecel-form";
 import styles from "../cashier/cashier.module.css";
 
 export const dynamic = "force-dynamic";
@@ -11,9 +13,18 @@ export const dynamic = "force-dynamic";
 export default async function ConfirmerQuickPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; submitted?: string; confirmer?: string; shift?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    submitted?: string;
+    telecel_submitted?: string;
+    confirmer?: string;
+    shift?: string;
+    slot?: string;
+    tab?: string;
+  }>;
 }) {
   const params = await searchParams;
+  const activeTab = params.tab === "telecel" ? "telecel" : "shift";
   const admin = createAdminClient();
   const [companiesResult, activeAdminsResult] = await Promise.all([
     admin.from("companies").select("id,name,timezone,created_at").order("created_at", { ascending: false }),
@@ -39,11 +50,18 @@ export default async function ConfirmerQuickPage({
   }
 
   const today = businessToday(company.timezone);
-  const [devicesResult, typesResult, profilesResult, todayReportsResult] = await Promise.all([
+  const [devicesResult, typesResult, profilesResult, todayReportsResult, telecelReportsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("profiles").select("id,full_name").eq("company_id", company.id).eq("role", "confirmer"),
     admin.from("staff_daily_money_reports").select("actor_id,period").eq("company_id", company.id).eq("business_date", today).is("shift_id", null).order("created_at", { ascending: false }),
+    admin
+      .from("boss_remittance_reports_app")
+      .select("report_slot,staff_name,amount")
+      .eq("company_id", company.id)
+      .eq("business_date", today)
+      .eq("reporter_role", "confirmer")
+      .eq("channel", "telecel"),
   ]);
   if (devicesResult.error) throw devicesResult.error;
   if (typesResult.error) throw typesResult.error;
@@ -57,6 +75,15 @@ export default async function ConfirmerQuickPage({
   for (const row of (todayReportsResult.data ?? []) as { actor_id: string; period: string }[]) {
     if (!submittedByPeriod[row.period]) {
       submittedByPeriod[row.period] = nameById.get(row.actor_id) ?? "Confirmer";
+    }
+  }
+  const telecelSubmittedBySlot: Partial<Record<RemittanceSlot, TelecelSlotSummary>> = {};
+  if (!telecelReportsResult.error) {
+    for (const row of (telecelReportsResult.data ?? []) as { report_slot: RemittanceSlot; staff_name: string; amount: string }[]) {
+      telecelSubmittedBySlot[row.report_slot] = {
+        staffName: row.staff_name,
+        amount: row.amount,
+      };
     }
   }
   const formattedDate = new Intl.DateTimeFormat("en-US", {
@@ -82,13 +109,31 @@ export default async function ConfirmerQuickPage({
 
         <section className={styles.headerCard}>
           <div className={styles.headerRow}>
-            <h1>Confirmer shift report</h1>
+            <h1>{activeTab === "telecel" ? "Confirmer Telecel report" : "Confirmer shift report"}</h1>
             <span className="dashboard-intro-role">Confirmer</span>
           </div>
           <div className={styles.meta}>
             <span>{formattedDate}</span>
+            {activeTab === "telecel" && <span>· Telecel sent to boss (12pm, 5pm, 5am)</span>}
           </div>
         </section>
+
+        <nav className={styles.modeTabs} aria-label="Confirmer report sections">
+          <Link
+            href="/confirmer"
+            className={`${styles.modeTab} ${activeTab === "shift" ? styles.modeTabActive : ""}`}
+            aria-current={activeTab === "shift" ? "page" : undefined}
+          >
+            Shift report
+          </Link>
+          <Link
+            href="/confirmer?tab=telecel"
+            className={`${styles.modeTab} ${activeTab === "telecel" ? styles.modeTabActive : ""}`}
+            aria-current={activeTab === "telecel" ? "page" : undefined}
+          >
+            Telecel to boss (12pm · 5pm · 5am)
+          </Link>
+        </nav>
 
         {params.error && (
           <div className="banner error" role="alert">
@@ -96,7 +141,19 @@ export default async function ConfirmerQuickPage({
           </div>
         )}
 
-        {!types.length ? (
+        {activeTab === "telecel" ? (
+          <ConfirmerTelecelForm
+            companyId={company.id}
+            today={today}
+            submitted={params.telecel_submitted === "1"}
+            submittedNotice={
+              params.telecel_submitted === "1"
+                ? { confirmer: params.confirmer, slot: params.slot }
+                : undefined
+            }
+            submittedBySlot={telecelSubmittedBySlot}
+          />
+        ) : !types.length ? (
           <div className={styles.card}>
             <p className="muted">Ask your admin to add active money types in Settings first.</p>
           </div>
