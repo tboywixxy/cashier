@@ -5,13 +5,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { businessToday } from "@/lib/format";
-import { isRemittanceSlot, resolveCustomerCareSeat, slotPeriod } from "@/lib/boss-remittances";
+import { isRemittanceSlot } from "@/lib/boss-remittances";
 import { amount, errorMessage, InputError, optional, required, uuid } from "@/lib/validation";
 
 export async function submitCustomerCareMtnReport(form: FormData) {
   let summaryQuery = "";
   try {
     const admin = createAdminClient();
+    const resetId = form.get("reset_id") ? uuid(form.get("reset_id"), "resubmission") : null;
     const companyId = uuid(form.get("company_id"), "company");
     const staffName = required(form.get("staff_name"), "Your name", 120);
     const rawSlot = required(form.get("report_slot"), "Report time", 10).toLowerCase();
@@ -77,85 +78,21 @@ export async function submitCustomerCareMtnReport(form: FormData) {
       staffId = created.data.user.id;
     }
 
-    const period = slotPeriod(rawSlot);
-    const existingResult = await admin
-      .from("boss_remittance_reports")
-      .select("id,actor_id,staff_name,slot_seat")
-      .eq("company_id", companyId)
-      .eq("business_date", today)
-      .eq("reporter_role", "customer_care")
-      .eq("channel", "mtn")
-      .eq("report_slot", rawSlot)
-      .order("slot_seat", { ascending: true });
-    if (existingResult.error) throw existingResult.error;
-
-    const resolution = resolveCustomerCareSeat(
-      (existingResult.data ?? []) as { id: string; actor_id: string; staff_name: string; slot_seat: number }[],
-      staffId,
-      rawSlot,
-    );
-
-    let reportId: string;
-    if (resolution.mode === "update") {
-      const updated = await admin
-        .from("boss_remittance_reports")
-        .update({
-          staff_name: resolvedName,
-          amount: sentAmount,
-          notes,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", resolution.rowId)
-        .select("id")
-        .single();
-      if (updated.error) throw updated.error;
-      reportId = updated.data.id;
-    } else {
-      const inserted = await admin
-        .from("boss_remittance_reports")
-        .insert({
-          company_id: companyId,
-          actor_id: staffId,
-          reporter_role: "customer_care",
-          channel: "mtn",
-          business_date: today,
-          period,
-          report_slot: rawSlot,
-          slot_seat: resolution.seat,
-          staff_name: resolvedName,
-          amount: sentAmount,
-          notes,
-        })
-        .select("id")
-        .single();
-      if (inserted.error) throw inserted.error;
-      reportId = inserted.data.id;
-    }
-
-    await admin.from("audit_events").insert({
-      company_id: companyId,
-      actor_id: staffId,
-      affected_actor_id: staffId,
-      action: "customer_care.mtn_reported",
-      subject_id: reportId,
-      details: {
-        actor_name: resolvedName,
-        business_date: today,
-        period,
-        report_slot: rawSlot,
-        slot_seat: resolution.seat,
-        channel: "mtn",
-        amount: sentAmount,
-        notes,
-      },
+    const submission = await admin.rpc("submit_quick_remittance", {
+      p_company: companyId, p_actor: staffId, p_stage: "customer-care",
+      p_slot: rawSlot, p_amount: sentAmount, p_notes: notes, p_clear: resetId,
     });
+    if (submission.error) throw submission.error;
 
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/customer-care");
     revalidatePath("/customer-care");
-    summaryQuery = `submitted=1&staff=${encodeURIComponent(resolvedName)}&slot=${encodeURIComponent(rawSlot)}&seat=${resolution.seat}`;
+    summaryQuery = `submitted=1&staff=${encodeURIComponent(resolvedName)}&slot=${encodeURIComponent(rawSlot)}&seat=${submission.data}`;
+    if (resetId) summaryQuery += `&reset=${resetId}`;
   } catch (error) {
-    redirect(`/customer-care?error=${encodeURIComponent(errorMessage(error))}`);
+    const retryReset = String(form.get("reset_id") ?? "");
+    const retryQuery = /^[0-9a-f-]{36}$/i.test(retryReset) ? `&reset=${retryReset}` : "";
+    redirect(`/customer-care?error=${encodeURIComponent(errorMessage(error))}${retryQuery}`);
   }
   redirect(`/customer-care?${summaryQuery}`);
 }

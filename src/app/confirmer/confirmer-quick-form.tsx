@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ReportResetContext } from "@/lib/report-clear";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
@@ -32,6 +33,7 @@ function subscribeDraft(callback: () => void) {
 
 export function ConfirmerQuickForm({
   companyId,
+  reset,
   today,
   devices,
   types,
@@ -41,6 +43,7 @@ export function ConfirmerQuickForm({
   submittedByPeriod,
 }: {
   companyId: string;
+  reset?: ReportResetContext;
   today: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
@@ -49,7 +52,7 @@ export function ConfirmerQuickForm({
   submittedNotice?: { confirmer?: string; shift?: string };
   submittedByPeriod: Record<string, string>;
 }) {
-  const storageKey = `confirmer_quick_draft:${companyId}:${today}`;
+  const storageKey = `confirmer_quick_draft:${companyId}:${today}:${reset?.id ?? "normal"}`;
   const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
@@ -75,7 +78,7 @@ export function ConfirmerQuickForm({
   const draft = useMemo<DraftState>(() => {
     const fallback: DraftState = {
       confirmerName: "",
-      period: "",
+      period: reset?.period ?? "",
       amounts: {},
     };
     if ((submitted && !editedSinceSubmit) || !rawStored) return fallback;
@@ -92,7 +95,7 @@ export function ConfirmerQuickForm({
     } catch {
       return fallback;
     }
-  }, [rawStored, submitted, editedSinceSubmit]);
+  }, [rawStored, submitted, editedSinceSubmit, reset]);
 
   function writeDraft(next: DraftState) {
     if (submitted && !editedSinceSubmit) setEditedSinceSubmit(true);
@@ -144,6 +147,7 @@ export function ConfirmerQuickForm({
         </div>
       )}
       <input type="hidden" name="company_id" value={companyId} />
+      {reset && <input type="hidden" name="reset_id" value={reset.id} />}
 
       <section className={styles.card} aria-label="Confirmer details">
         <div className={styles.amountGrid}>
@@ -156,7 +160,7 @@ export function ConfirmerQuickForm({
             options={[
               { value: "morning", label: "Morning (8am–5pm)" },
               { value: "night", label: "Night (5pm–8am)" },
-            ]}
+            ].filter(item => !reset || item.value === reset.period)}
             onValueChange={(value) => writeDraft({ ...draft, period: value })}
           />
         </div>

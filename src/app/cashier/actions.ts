@@ -11,6 +11,7 @@ export async function submitCashierQuickReport(form: FormData) {
   let summaryQuery = "";
   try {
     const admin = createAdminClient();
+    const resetId = form.get("reset_id") ? uuid(form.get("reset_id"), "resubmission") : null;
     const companyId = uuid(form.get("company_id"), "company");
     const cashierName = required(form.get("cashier_name"), "Your name", 120);
     const deviceId = uuid(form.get("device_id"), "device");
@@ -96,125 +97,19 @@ export async function submitCashierQuickReport(form: FormData) {
       cashierId = created.data.user.id;
     }
 
-    const existingShiftResult = await admin
-      .from("device_shifts")
-      .select("id,cashier_id,status")
-      .eq("company_id", companyId)
-      .eq("device_id", deviceId)
-      .eq("business_date", today)
-      .eq("period", period)
-      .maybeSingle();
-    if (existingShiftResult.error) throw existingShiftResult.error;
-
-    let shiftId: string;
-    const existing = existingShiftResult.data;
-    if (existing) {
-      if (existing.cashier_id && existing.cashier_id !== cashierId) {
-        throw new InputError("This device and shift has already been submitted by another cashier.");
-      }
-      const updateResult = await admin
-        .from("device_shifts")
-        .update({
-          cashier_id: cashierId,
-          status: "finished",
-          started_at: new Date().toISOString(),
-          ended_at: new Date().toISOString(),
-        })
-        .eq("id", existing.id);
-      if (updateResult.error) throw updateResult.error;
-      shiftId = existing.id;
-    } else {
-      const priorResult = await admin
-        .from("device_shifts")
-        .select("id,business_date,period")
-        .eq("company_id", companyId)
-        .eq("device_id", deviceId)
-        .lte("business_date", today)
-        .order("business_date", { ascending: false })
-        .limit(5);
-      if (priorResult.error) throw priorResult.error;
-      const prior = (priorResult.data ?? []).find(
-        (item) => item.business_date < today || (item.business_date === today && period === "night" && item.period === "morning"),
-      );
-      const nowIso = new Date().toISOString();
-      const insertShift = await admin
-        .from("device_shifts")
-        .insert({
-          company_id: companyId,
-          device_id: deviceId,
-          cashier_id: cashierId,
-          business_date: today,
-          period,
-          status: "finished",
-          assigned_by: cashierId,
-          previous_shift_id: prior?.id ?? null,
-          started_at: nowIso,
-          ended_at: nowIso,
-        })
-        .select("id")
-        .single();
-      if (insertShift.error) throw insertShift.error;
-      shiftId = insertShift.data.id;
-    }
-
-    for (const line of lines) {
-      const balanceUpsert = await admin
-        .from("device_shift_balances")
-        .upsert(
-          {
-            company_id: companyId,
-            shift_id: shiftId,
-            balance_type_id: line.balance_type_id,
-            opening_amount: line.opening,
-            opening_reason: "",
-            actual_closing: line.remaining,
-          },
-          { onConflict: "shift_id,balance_type_id" },
-        );
-      if (balanceUpsert.error) throw balanceUpsert.error;
-
-      const reportInsert = await admin
-        .from("staff_daily_money_reports")
-        .insert({
-          company_id: companyId,
-          actor_id: cashierId,
-          shift_id: shiftId,
-          period,
-          business_date: today,
-          balance_type_id: line.balance_type_id,
-          opening: line.opening,
-          received: line.received,
-          spent: line.spent,
-          remaining: line.remaining,
-        })
-        .select("id")
-        .single();
-      if (reportInsert.error) throw reportInsert.error;
-
-      await admin.from("audit_events").insert({
-        company_id: companyId,
-        actor_id: cashierId,
-        affected_actor_id: cashierId,
-        action: "staff.money_reported",
-        subject_id: reportInsert.data.id,
-        details: {
-          actor_name: resolvedName,
-          business_date: today,
-          shift_id: shiftId,
-          period,
-          balance_type_id: line.balance_type_id,
-          opening: line.opening,
-          received: line.received,
-          spent: line.spent,
-          remaining: line.remaining,
-        },
-      });
-    }
+    const submission = await admin.rpc("submit_quick_cashier_report", {
+      p_company: companyId, p_actor: cashierId, p_device: deviceId,
+      p_period: period, p_lines: lines, p_clear: resetId,
+    });
+    if (submission.error) throw submission.error;
 
     revalidatePath("/dashboard");
     summaryQuery = `submitted=1&cashier=${encodeURIComponent(resolvedName)}&device=${encodeURIComponent(device.name)}&shift=${encodeURIComponent(period)}`;
+    if (resetId) summaryQuery += `&reset=${resetId}`;
   } catch (error) {
-    redirect(`/cashier?error=${encodeURIComponent(errorMessage(error))}`);
+    const retryReset = String(form.get("reset_id") ?? "");
+    const retryQuery = /^[0-9a-f-]{36}$/i.test(retryReset) ? `&reset=${retryReset}` : "";
+    redirect(`/cashier?error=${encodeURIComponent(errorMessage(error))}${retryQuery}`);
   }
   redirect(`/cashier?${summaryQuery}`);
 }

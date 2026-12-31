@@ -5,6 +5,8 @@ import { cents } from "@/lib/money.mjs";
 import { latestTransferCorrections } from "@/lib/latest-transfer-corrections";
 import { buildReconciliation, decimal, type Comparison, type MoneyType, type Person, type Transfer, type Shift, type MoneyReport, type Wallet } from "@/lib/admin-reconciliation";
 import { AdminReportRow } from "./admin-report-row";
+import { ClearRecordsButton } from "@/components/clear-records-button";
+import type { ReportClearTarget } from "@/lib/report-clear";
 import type { Actor } from "@/lib/auth";
 import type { createClient } from "@/lib/supabase/server";
 import type { Company } from "./views";
@@ -89,8 +91,19 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
       : `/dashboard?shift=${period === "all" ? "morning" : period}&date=${day}`;
   function comparisonTable(stage: Comparison["stage"]) {
     const entries = sorted.filter((row) => row.stage === stage);
+    const clearTargets = new Map<string, ReportClearTarget>();
+    for (const row of entries) {
+      if (row.period !== "morning" && row.period !== "night") continue;
+      if (stage === "cashier" && !row.shift) continue;
+      const deviceName = row.shift ? devices.find((device) => device.id === row.shift?.device_id)?.name ?? "Device" : null;
+      clearTargets.set(`${row.personId}:${row.shift?.id ?? ""}:${row.period}`, {
+        stage, day, period: row.period, personId: row.personId === "unclaimed" ? null : row.personId,
+        shiftId: row.shift?.id,
+        label: `${row.personId === "unclaimed" ? "No cashier name" : personName(row.personId)}${deviceName ? ` · ${deviceName}` : ""} · ${periodName(row.period)}`,
+      });
+    }
     return <section className={"span12 " + styles.sheet}>
-      <h2>{stage === "confirmer" ? "Confirmer report" : "Cashier report"}</h2>
+      <div className="report-clear-heading"><h2>{stage === "confirmer" ? "Confirmer report" : "Cashier report"}</h2><ClearRecordsButton targets={[...clearTargets.values()]} /></div>
       <div className={styles.scroll} tabIndex={0} role="region" aria-label={stage === "confirmer" ? "Confirmer comparison table" : "Cashier comparison table"}>
         <table className={styles.table}>
           <thead><tr>

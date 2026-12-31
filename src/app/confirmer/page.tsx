@@ -1,3 +1,5 @@
+import { readReportReset } from "@/lib/report-reset";
+import { ReportResetNotice } from "@/components/report-reset-notice";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
@@ -14,6 +16,7 @@ export default async function ConfirmerQuickPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    reset?: string;
     error?: string;
     submitted?: string;
     telecel_submitted?: string;
@@ -37,7 +40,10 @@ export default async function ConfirmerQuickPage({
     (activeAdminsResult.data ?? []).map((row) => row.company_id).filter((id): id is string => !!id),
   );
   const allCompanies = (companiesResult.data ?? []) as { id: string; name: string; timezone: string }[];
-  const company = allCompanies.find((item) => activeCompanyIds.has(item.id)) ?? allCompanies[0];
+  const reset = await readReportReset(params.reset, activeTab === "telecel" ? "telecel" : "confirmer");
+  const company = reset
+    ? allCompanies.find(item => item.id === reset.companyId)
+    : allCompanies.find((item) => activeCompanyIds.has(item.id)) ?? allCompanies[0];
 
   if (!company) {
     return (
@@ -49,7 +55,7 @@ export default async function ConfirmerQuickPage({
     );
   }
 
-  const today = businessToday(company.timezone);
+  const today = reset?.day ?? businessToday(company.timezone);
   const [devicesResult, typesResult, profilesResult, todayReportsResult, telecelReportsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
@@ -137,6 +143,7 @@ export default async function ConfirmerQuickPage({
           </Link>
         </nav>
 
+        <ReportResetNotice reset={reset} />
         {params.error && (
           <div className="banner error" role="alert">
             {params.error}
@@ -146,6 +153,7 @@ export default async function ConfirmerQuickPage({
         {activeTab === "telecel" ? (
           <ConfirmerTelecelForm
             companyId={company.id}
+            reset={reset}
             today={today}
             names={names}
             submitted={params.telecel_submitted === "1"}
@@ -163,6 +171,7 @@ export default async function ConfirmerQuickPage({
         ) : (
           <ConfirmerQuickForm
             companyId={company.id}
+            reset={reset}
             today={today}
             devices={devices}
             types={types}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ReportResetContext } from "@/lib/report-clear";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
@@ -31,6 +32,7 @@ function subscribeDraft(callback: () => void) {
 
 export function CashierQuickForm({
   companyId,
+  reset,
   today,
   devices,
   types,
@@ -40,6 +42,7 @@ export function CashierQuickForm({
   submittedBySlot,
 }: {
   companyId: string;
+  reset?: ReportResetContext;
   today: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
@@ -48,7 +51,7 @@ export function CashierQuickForm({
   submittedNotice?: { cashier?: string; device?: string; shift?: string };
   submittedBySlot: Record<string, string>;
 }) {
-  const storageKey = `cashier_quick_draft:${companyId}:${today}`;
+  const storageKey = `cashier_quick_draft:${companyId}:${today}:${reset?.id ?? "normal"}`;
   const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
@@ -74,8 +77,8 @@ export function CashierQuickForm({
   const draft = useMemo<DraftState>(() => {
     const fallback: DraftState = {
       cashierName: "",
-      deviceId: devices[0]?.id ?? "",
-      period: "",
+      deviceId: reset?.deviceId ?? devices[0]?.id ?? "",
+      period: reset?.period ?? "",
       amounts: {},
     };
     if ((submitted && !editedSinceSubmit) || !rawStored) return fallback;
@@ -96,7 +99,7 @@ export function CashierQuickForm({
     } catch {
       return fallback;
     }
-  }, [rawStored, devices, submitted, editedSinceSubmit]);
+  }, [rawStored, devices, submitted, editedSinceSubmit, reset]);
 
   function writeDraft(next: DraftState) {
     if (submitted && !editedSinceSubmit) setEditedSinceSubmit(true);
@@ -136,6 +139,7 @@ export function CashierQuickForm({
         </div>
       )}
       <input type="hidden" name="company_id" value={companyId} />
+      {reset && <input type="hidden" name="reset_id" value={reset.id} />}
 
       <section className={styles.card} aria-label="Shift details">
         <div className={styles.selectGrid}>
@@ -145,7 +149,7 @@ export function CashierQuickForm({
             label="Device used"
             name="device_id"
             defaultValue={draft.deviceId}
-            options={devices.map((device) => ({ value: device.id, label: device.name }))}
+            options={devices.filter(device => !reset?.deviceId || device.id === reset.deviceId).map((device) => ({ value: device.id, label: device.name }))}
             onValueChange={(value) => writeDraft({ ...draft, deviceId: value })}
           />
           <CustomSelect
@@ -156,7 +160,7 @@ export function CashierQuickForm({
             options={[
               { value: "morning", label: "Morning (8am–5pm)" },
               { value: "night", label: "Night (5pm–8am)" },
-            ]}
+            ].filter(item => !reset || item.value === reset.period)}
             onValueChange={(value) => writeDraft({ ...draft, period: value })}
           />
         </div>

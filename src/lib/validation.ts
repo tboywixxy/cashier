@@ -88,6 +88,14 @@ export function errorMessage(
     return "Connection lost. Check your internet and try again.";
 
   const databaseMessages: Record<string, string> = {
+    "records changed. review the clear confirmation again.": "Records changed while the popup was open. Close it and review the confirmation again.",
+    "report selection changed. refresh and try again.": "The staff or shift changed. Refresh the page and try again.",
+    "there are no records to clear": "There are no records to clear.",
+    "invalid resubmission link": "This resubmission link does not match the selected report or shift.",
+    "choose the device from the cleared report": "Choose the device shown in the cleared report notice.",
+    "choose a report time from the cleared report": "Choose a report time shown in the cleared report notice.",
+    "this report time has already been submitted. ask your admin to clear it first.": "This report time has already been submitted. Ask your admin to clear it first.",
+    "this person already submitted in another staff tab for this time": "This person already submitted in another staff tab for this time. Choose the correct name.",
     "report amount exceeds allocated balance": "The report amount exceeds your allocated balance. Refresh the page to see the latest allocation.",
     "transfer amount must remain positive": "A transfer amount must remain greater than zero.",
     "insufficient available balance": "This amount exceeds the available balance, including pending allocations.",

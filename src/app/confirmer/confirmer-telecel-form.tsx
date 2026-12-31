@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ReportResetContext } from "@/lib/report-clear";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
@@ -35,6 +36,7 @@ function subscribeDraft(callback: () => void) {
 
 export function ConfirmerTelecelForm({
   companyId,
+  reset,
   today,
   names,
   submitted,
@@ -42,13 +44,14 @@ export function ConfirmerTelecelForm({
   submittedBySlot,
 }: {
   companyId: string;
+  reset?: ReportResetContext;
   today: string;
   names: string[];
   submitted: boolean;
   submittedNotice?: { confirmer?: string; slot?: string };
   submittedBySlot: Partial<Record<RemittanceSlot, TelecelSlotSummary>>;
 }) {
-  const storageKey = `confirmer_telecel_draft:${companyId}:${today}`;
+  const storageKey = `confirmer_telecel_draft:${companyId}:${today}:${reset?.id ?? "normal"}`;
   const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
@@ -74,7 +77,7 @@ export function ConfirmerTelecelForm({
   const draft = useMemo<TelecelDraftState>(() => {
     const fallback: TelecelDraftState = {
       confirmerName: "",
-      reportSlot: "",
+      reportSlot: reset?.slots[0] ?? "",
       amount: "",
     };
     if ((submitted && !editedSinceSubmit) || !rawStored) return fallback;
@@ -92,7 +95,7 @@ export function ConfirmerTelecelForm({
     } catch {
       return fallback;
     }
-  }, [rawStored, submitted, editedSinceSubmit]);
+  }, [rawStored, submitted, editedSinceSubmit, reset]);
 
   function writeDraft(next: TelecelDraftState) {
     if (submitted && !editedSinceSubmit) setEditedSinceSubmit(true);
@@ -124,6 +127,7 @@ export function ConfirmerTelecelForm({
         </div>
       )}
       <input type="hidden" name="company_id" value={companyId} />
+      {reset && <input type="hidden" name="reset_id" value={reset.id} />}
 
       <section className={styles.card} aria-label="Today's Telecel remittance schedule">
         <h2 className={styles.cardTitle}>
@@ -163,7 +167,7 @@ export function ConfirmerTelecelForm({
             label="Report time"
             name="report_slot"
             defaultValue={draft.reportSlot}
-            options={REMITTANCE_SLOTS.map((slot) => ({
+            options={REMITTANCE_SLOTS.filter(slot => !reset || reset.slots.includes(slot.value)).map((slot) => ({
               value: slot.value,
               label: slot.label,
             }))}

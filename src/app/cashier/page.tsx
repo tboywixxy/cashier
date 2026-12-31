@@ -1,3 +1,5 @@
+import { readReportReset } from "@/lib/report-reset";
+import { ReportResetNotice } from "@/components/report-reset-notice";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
@@ -11,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function CashierQuickPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; submitted?: string; cashier?: string; device?: string; shift?: string }>;
+  searchParams: Promise<{ reset?: string; error?: string; submitted?: string; cashier?: string; device?: string; shift?: string }>;
 }) {
   const params = await searchParams;
   const admin = createAdminClient();
@@ -26,7 +28,10 @@ export default async function CashierQuickPage({
     (activeAdminsResult.data ?? []).map((row) => row.company_id).filter((id): id is string => !!id),
   );
   const allCompanies = (companiesResult.data ?? []) as { id: string; name: string; timezone: string }[];
-  const company = allCompanies.find((item) => activeCompanyIds.has(item.id)) ?? allCompanies[0];
+  const reset = await readReportReset(params.reset, "cashier");
+  const company = reset
+    ? allCompanies.find(item => item.id === reset.companyId)
+    : allCompanies.find((item) => activeCompanyIds.has(item.id)) ?? allCompanies[0];
 
   if (!company) {
     return (
@@ -38,7 +43,7 @@ export default async function CashierQuickPage({
     );
   }
 
-  const today = businessToday(company.timezone);
+  const today = reset?.day ?? businessToday(company.timezone);
   const [devicesResult, typesResult, profilesResult, shiftsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
@@ -92,6 +97,7 @@ export default async function CashierQuickPage({
           </div>
         </section>
 
+        <ReportResetNotice reset={reset} />
         {params.error && (
           <div className="banner error" role="alert">
             {params.error}
@@ -109,6 +115,7 @@ export default async function CashierQuickPage({
         ) : (
           <CashierQuickForm
             companyId={company.id}
+            reset={reset}
             today={today}
             devices={devices}
             types={types}

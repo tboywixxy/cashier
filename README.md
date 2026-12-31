@@ -2,6 +2,8 @@
 
 Multi-company cashier records MVP built with Next.js App Router, TypeScript, Tailwind CSS, Supabase Auth, and PostgreSQL RLS. Companies share the same application and are isolated by `company_id` policies. E-dollar Group can be created through the platform dashboard; the source does not hardcode it.
 
+Admin **Clear all records** and scoped resubmission require migration `202612310048_admin_clear_shift_records.sql` before deploying the matching app. See [clearing mistaken shift submissions](docs/clear-shift-records.md) for the exact scope and resubmission steps.
+
 **Launch status:** The owner has identified the existing operational workspace as test data. Keep that workspace and its history separate; do not use the reconciliation-only exclusion procedure below to create clean production balances. See [the launch checklist](docs/launch-checklist.md) for the proposed separate production project, ordered migrations through 021, onboarding, verification and rollback gates. Production is not yet ready and no deployment or migration is authorized by this document.
 
 ## Device shift work in progress

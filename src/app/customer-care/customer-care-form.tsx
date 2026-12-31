@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ReportResetContext } from "@/lib/report-clear";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
@@ -36,6 +37,7 @@ function subscribeDraft(callback: () => void) {
 
 export function CustomerCareMtnForm({
   companyId,
+  reset,
   today,
   names,
   submitted,
@@ -43,13 +45,14 @@ export function CustomerCareMtnForm({
   submittedBySlot,
 }: {
   companyId: string;
+  reset?: ReportResetContext;
   today: string;
   names: string[];
   submitted: boolean;
   submittedNotice?: { staff?: string; slot?: string; seat?: string };
   submittedBySlot: Partial<Record<RemittanceSlot, CustomerCareSlotEntry[]>>;
 }) {
-  const storageKey = `customer_care_mtn_draft:${companyId}:${today}`;
+  const storageKey = `customer_care_mtn_draft:${companyId}:${today}:${reset?.id ?? "normal"}`;
   const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
@@ -75,7 +78,7 @@ export function CustomerCareMtnForm({
   const draft = useMemo<CustomerCareDraftState>(() => {
     const fallback: CustomerCareDraftState = {
       staffName: "",
-      reportSlot: "",
+      reportSlot: reset?.slots[0] ?? "",
       amount: "",
     };
     if ((submitted && !editedSinceSubmit) || !rawStored) return fallback;
@@ -93,7 +96,7 @@ export function CustomerCareMtnForm({
     } catch {
       return fallback;
     }
-  }, [rawStored, submitted, editedSinceSubmit]);
+  }, [rawStored, submitted, editedSinceSubmit, reset]);
 
   function writeDraft(next: CustomerCareDraftState) {
     if (submitted && !editedSinceSubmit) setEditedSinceSubmit(true);
@@ -125,6 +128,7 @@ export function CustomerCareMtnForm({
         </div>
       )}
       <input type="hidden" name="company_id" value={companyId} />
+      {reset && <input type="hidden" name="reset_id" value={reset.id} />}
 
       <section className={styles.card} aria-label="Today's Customer Care MTN schedule">
         <h2 className={styles.cardTitle}>
@@ -169,7 +173,7 @@ export function CustomerCareMtnForm({
             label="Report time"
             name="report_slot"
             defaultValue={draft.reportSlot}
-            options={REMITTANCE_SLOTS.map((slot) => ({
+            options={REMITTANCE_SLOTS.filter(slot => !reset || reset.slots.includes(slot.value)).map((slot) => ({
               value: slot.value,
               label: slot.label,
             }))}

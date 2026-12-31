@@ -5,13 +5,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { businessToday } from "@/lib/format";
-import { isRemittanceSlot, resolveConfirmerTelecelSeat, slotPeriod } from "@/lib/boss-remittances";
+import { isRemittanceSlot } from "@/lib/boss-remittances";
 import { amount, errorMessage, InputError, optional, required, uuid } from "@/lib/validation";
 
 export async function submitConfirmerQuickReport(form: FormData) {
   let summaryQuery = "";
   try {
     const admin = createAdminClient();
+    const resetId = form.get("reset_id") ? uuid(form.get("reset_id"), "resubmission") : null;
     const companyId = uuid(form.get("company_id"), "company");
     const confirmerName = required(form.get("confirmer_name"), "Your name", 120);
     const period = required(form.get("period"), "Shift", 20);
@@ -107,121 +108,19 @@ export async function submitConfirmerQuickReport(form: FormData) {
       confirmerId = created.data.user.id;
     }
 
-    for (const line of reportLines) {
-      const reportInsert = await admin
-        .from("staff_daily_money_reports")
-        .insert({
-          company_id: companyId,
-          actor_id: confirmerId,
-          shift_id: null,
-          period,
-          business_date: today,
-          balance_type_id: line.balance_type_id,
-          opening: line.opening,
-          received: line.received,
-          spent: null,
-          remaining: line.remaining,
-        })
-        .select("id")
-        .single();
-      if (reportInsert.error) throw reportInsert.error;
-
-      await admin.from("audit_events").insert({
-        company_id: companyId,
-        actor_id: confirmerId,
-        affected_actor_id: confirmerId,
-        action: "staff.money_reported",
-        subject_id: reportInsert.data.id,
-        details: {
-          actor_name: resolvedName,
-          business_date: today,
-          period,
-          balance_type_id: line.balance_type_id,
-          opening: line.opening,
-          received: line.received,
-          remaining: line.remaining,
-        },
-      });
-    }
-
-    const shiftCache = new Map<string, { id: string; cashier_id: string | null }>();
-    for (const transfer of deviceTransfers) {
-      let shiftRow = shiftCache.get(transfer.device_id);
-      if (!shiftRow) {
-        const existingShift = await admin
-          .from("device_shifts")
-          .select("id,cashier_id,status")
-          .eq("company_id", companyId)
-          .eq("device_id", transfer.device_id)
-          .eq("business_date", today)
-          .eq("period", period)
-          .maybeSingle();
-        if (existingShift.error) throw existingShift.error;
-        if (existingShift.data) {
-          shiftRow = { id: existingShift.data.id, cashier_id: existingShift.data.cashier_id };
-        } else {
-          const priorResult = await admin
-            .from("device_shifts")
-            .select("id,business_date,period")
-            .eq("company_id", companyId)
-            .eq("device_id", transfer.device_id)
-            .lte("business_date", today)
-            .order("business_date", { ascending: false })
-            .limit(5);
-          if (priorResult.error) throw priorResult.error;
-          const prior = (priorResult.data ?? []).find(
-            (item) => item.business_date < today || (item.business_date === today && period === "night" && item.period === "morning"),
-          );
-          const insertedShift = await admin
-            .from("device_shifts")
-            .insert({
-              company_id: companyId,
-              device_id: transfer.device_id,
-              cashier_id: null,
-              business_date: today,
-              period,
-              status: "assigned",
-              assigned_by: confirmerId,
-              previous_shift_id: prior?.id ?? null,
-            })
-            .select("id,cashier_id")
-            .single();
-          if (insertedShift.error) throw insertedShift.error;
-          shiftRow = { id: insertedShift.data.id, cashier_id: insertedShift.data.cashier_id };
-        }
-        shiftCache.set(transfer.device_id, shiftRow);
-      }
-
-      const allocationInsert = await admin
-        .from("allocations")
-        .insert({
-          company_id: companyId,
-          cashier_id: shiftRow.cashier_id,
-          business_date: today,
-          device_shift_id: shiftRow.id,
-          balance_type_id: transfer.balance_type_id,
-          amount: transfer.amount,
-          created_by: confirmerId,
-        })
-        .select("id")
-        .single();
-      if (allocationInsert.error) throw allocationInsert.error;
-
-      const responseInsert = await admin
-        .from("transfer_responses")
-        .insert({
-          company_id: companyId,
-          allocation_id: allocationInsert.data.id,
-          status: "recorded",
-          actor_id: confirmerId,
-        });
-      if (responseInsert.error) throw responseInsert.error;
-    }
+    const submission = await admin.rpc("submit_quick_confirmer_report", {
+      p_company: companyId, p_actor: confirmerId, p_period: period,
+      p_lines: reportLines, p_transfers: deviceTransfers, p_clear: resetId,
+    });
+    if (submission.error) throw submission.error;
 
     revalidatePath("/dashboard");
     summaryQuery = `submitted=1&confirmer=${encodeURIComponent(resolvedName)}&shift=${encodeURIComponent(period)}`;
+    if (resetId) summaryQuery += `&reset=${resetId}`;
   } catch (error) {
-    redirect(`/confirmer?error=${encodeURIComponent(errorMessage(error))}`);
+    const retryReset = String(form.get("reset_id") ?? "");
+    const retryQuery = /^[0-9a-f-]{36}$/i.test(retryReset) ? `&reset=${retryReset}` : "";
+    redirect(`/confirmer?error=${encodeURIComponent(errorMessage(error))}${retryQuery}`);
   }
   redirect(`/confirmer?${summaryQuery}`);
 }
@@ -230,6 +129,7 @@ export async function submitConfirmerTelecelReport(form: FormData) {
   let summaryQuery = "";
   try {
     const admin = createAdminClient();
+    const resetId = form.get("reset_id") ? uuid(form.get("reset_id"), "resubmission") : null;
     const companyId = uuid(form.get("company_id"), "company");
     const confirmerName = required(form.get("confirmer_name"), "Your name", 120);
     const rawSlot = required(form.get("report_slot"), "Report time", 10).toLowerCase();
@@ -294,83 +194,21 @@ export async function submitConfirmerTelecelReport(form: FormData) {
       confirmerId = created.data.user.id;
     }
 
-    const period = slotPeriod(rawSlot);
-    const existingResult = await admin
-      .from("boss_remittance_reports")
-      .select("id,actor_id,staff_name,slot_seat")
-      .eq("company_id", companyId)
-      .eq("business_date", today)
-      .eq("reporter_role", "confirmer")
-      .eq("channel", "telecel")
-      .eq("report_slot", rawSlot);
-    if (existingResult.error) throw existingResult.error;
-
-    const resolution = resolveConfirmerTelecelSeat(
-      (existingResult.data ?? []) as { id: string; actor_id: string; staff_name: string; slot_seat: number }[],
-      confirmerId,
-      rawSlot,
-    );
-
-    let reportId: string;
-    if (resolution.mode === "update") {
-      const updated = await admin
-        .from("boss_remittance_reports")
-        .update({
-          staff_name: resolvedName,
-          amount: sentAmount,
-          notes,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", resolution.rowId)
-        .select("id")
-        .single();
-      if (updated.error) throw updated.error;
-      reportId = updated.data.id;
-    } else {
-      const inserted = await admin
-        .from("boss_remittance_reports")
-        .insert({
-          company_id: companyId,
-          actor_id: confirmerId,
-          reporter_role: "confirmer",
-          channel: "telecel",
-          business_date: today,
-          period,
-          report_slot: rawSlot,
-          slot_seat: resolution.seat,
-          staff_name: resolvedName,
-          amount: sentAmount,
-          notes,
-        })
-        .select("id")
-        .single();
-      if (inserted.error) throw inserted.error;
-      reportId = inserted.data.id;
-    }
-
-    await admin.from("audit_events").insert({
-      company_id: companyId,
-      actor_id: confirmerId,
-      affected_actor_id: confirmerId,
-      action: "confirmer.telecel_reported",
-      subject_id: reportId,
-      details: {
-        actor_name: resolvedName,
-        business_date: today,
-        period,
-        report_slot: rawSlot,
-        channel: "telecel",
-        amount: sentAmount,
-        notes,
-      },
+    const submission = await admin.rpc("submit_quick_remittance", {
+      p_company: companyId, p_actor: confirmerId, p_stage: "telecel",
+      p_slot: rawSlot, p_amount: sentAmount, p_notes: notes, p_clear: resetId,
     });
+    if (submission.error) throw submission.error;
 
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/telecel");
     revalidatePath("/confirmer");
     summaryQuery = `tab=telecel&telecel_submitted=1&confirmer=${encodeURIComponent(resolvedName)}&slot=${encodeURIComponent(rawSlot)}`;
+    if (resetId) summaryQuery += `&reset=${resetId}`;
   } catch (error) {
-    redirect(`/confirmer?tab=telecel&error=${encodeURIComponent(errorMessage(error))}`);
+    const retryReset = String(form.get("reset_id") ?? "");
+    const retryQuery = /^[0-9a-f-]{36}$/i.test(retryReset) ? `&reset=${retryReset}` : "";
+    redirect(`/confirmer?tab=telecel&error=${encodeURIComponent(errorMessage(error))}${retryQuery}`);
   }
   redirect(`/confirmer?${summaryQuery}`);
 }

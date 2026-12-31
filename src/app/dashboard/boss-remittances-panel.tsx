@@ -8,6 +8,8 @@ import { cents } from "@/lib/money.mjs";
 import type { Actor } from "@/lib/auth";
 import type { createClient } from "@/lib/supabase/server";
 import { BossRemittanceRow } from "./boss-remittance-row";
+import { ClearRecordsButton } from "@/components/clear-records-button";
+import type { ReportClearTarget } from "@/lib/report-clear";
 import type { Company } from "./views";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -42,6 +44,12 @@ export async function BossRemittancesView({
     .order("slot_seat", { ascending: true });
 
   const rows = result.error ? [] : ((result.data ?? []) as BossRemittanceRecord[]);
+  const clearTargets = (records: BossRemittanceRecord[]) => [...new Map(records.map(row => [
+    `${row.actor_id}:${row.period}:${row.slot_seat}`,
+    { stage: mode, day, period: row.period, personId: row.actor_id, seat: row.slot_seat,
+      label: `${row.staff_name}${mode === "customer-care" ? ` · Customer Care ${row.slot_seat}` : ""} · ${row.period === "morning" ? "Morning" : "Night"}`,
+    } satisfies ReportClearTarget,
+  ])).values()];
 
   if (mode === "telecel") {
     const telecelTotalCents = REMITTANCE_SLOTS.reduce((sum, slot) => {
@@ -59,6 +67,7 @@ export async function BossRemittancesView({
             </label>
             <button className="btn secondary">View</button>
           </form>
+          <ClearRecordsButton targets={clearTargets(rows)} />
         </div>
 
         <Card
@@ -133,6 +142,7 @@ export async function BossRemittancesView({
           </label>
           <button className="btn secondary">View</button>
         </form>
+        <ClearRecordsButton targets={clearTargets(seatRows)} />
       </div>
 
       <DashboardTabs

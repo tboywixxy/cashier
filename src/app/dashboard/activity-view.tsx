@@ -95,6 +95,8 @@ function description(event: Activity, actor: Actor, typeNames: Map<string, strin
       return { title: `${editor} started a shift`, subtitle: [date, period ? `${shiftDisplayLabel(period, true)} shift` : ""].filter(Boolean).join(" · "), meta: "", tone: "neutral" as const };
     case "device.shift_finished":
       return { title: `${editor} finished a shift`, subtitle: [date, period ? `${shiftDisplayLabel(period, true)} shift` : ""].filter(Boolean).join(" · "), meta: "", tone: "good" as const };
+    case "admin.report_cleared":
+      return { title: `${editor} cleared ${recipient || "a staff member’s"} shift records`, subtitle: [date, period ? `${shiftDisplayLabel(period, true)} shift` : "", "Ready for resubmission"].filter(Boolean).join(" · "), meta: "", tone: "warn" as const };
     case "funding.created":
       return { title: `${editor} noted amount sent${recipient ? ` to ${recipient}` : " to a confirmer"}`, subtitle: extra.join(" · "), meta: "", tone: "neutral" as const };
     case "receipt.created":

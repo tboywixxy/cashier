@@ -1,3 +1,5 @@
+import { readReportReset } from "@/lib/report-reset";
+import { ReportResetNotice } from "@/components/report-reset-notice";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
@@ -12,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function CustomerCareQuickPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; submitted?: string; staff?: string; slot?: string; seat?: string }>;
+  searchParams: Promise<{ reset?: string; error?: string; submitted?: string; staff?: string; slot?: string; seat?: string }>;
 }) {
   const params = await searchParams;
   const admin = createAdminClient();
@@ -27,7 +29,10 @@ export default async function CustomerCareQuickPage({
     (activeAdminsResult.data ?? []).map((row) => row.company_id).filter((id): id is string => !!id),
   );
   const allCompanies = (companiesResult.data ?? []) as { id: string; name: string; timezone: string }[];
-  const company = allCompanies.find((item) => activeCompanyIds.has(item.id)) ?? allCompanies[0];
+  const reset = await readReportReset(params.reset, "customer-care");
+  const company = reset
+    ? allCompanies.find(item => item.id === reset.companyId)
+    : allCompanies.find((item) => activeCompanyIds.has(item.id)) ?? allCompanies[0];
 
   if (!company) {
     return (
@@ -39,7 +44,7 @@ export default async function CustomerCareQuickPage({
     );
   }
 
-  const today = businessToday(company.timezone);
+  const today = reset?.day ?? businessToday(company.timezone);
   const [todayReportsResult, profilesResult] = await Promise.all([
     admin
       .from("boss_remittance_reports_app")
@@ -104,6 +109,7 @@ export default async function CustomerCareQuickPage({
           </div>
         </section>
 
+        <ReportResetNotice reset={reset} />
         {params.error && (
           <div className="banner error" role="alert">
             {params.error}
@@ -112,6 +118,7 @@ export default async function CustomerCareQuickPage({
 
         <CustomerCareMtnForm
           companyId={company.id}
+          reset={reset}
           today={today}
           names={names}
           submitted={params.submitted === "1"}
