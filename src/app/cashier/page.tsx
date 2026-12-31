@@ -42,7 +42,7 @@ export default async function CashierQuickPage({
   const [devicesResult, typesResult, profilesResult, shiftsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
-    admin.from("profiles").select("id,full_name").eq("company_id", company.id).eq("role", "cashier"),
+    admin.from("profiles").select("id,full_name,active").eq("company_id", company.id).eq("role", "cashier"),
     admin.from("device_shifts").select("device_id,period,cashier_id,status").eq("company_id", company.id).eq("business_date", today).eq("status", "finished"),
   ]);
   if (devicesResult.error) throw devicesResult.error;
@@ -52,7 +52,9 @@ export default async function CashierQuickPage({
 
   const devices = (devicesResult.data ?? []) as { id: string; name: string }[];
   const types = (typesResult.data ?? []) as { id: string; name: string }[];
-  const nameById = new Map(((profilesResult.data ?? []) as { id: string; full_name: string }[]).map((p) => [p.id, p.full_name]));
+  const profiles = (profilesResult.data ?? []) as { id: string; full_name: string; active: boolean }[];
+  const nameById = new Map(profiles.map((p) => [p.id, p.full_name]));
+  const names = [...new Set(profiles.filter((p) => p.active).map((p) => p.full_name))].sort((a, b) => a.localeCompare(b));
   const submittedBySlot: Record<string, string> = {};
   for (const row of (shiftsResult.data ?? []) as { device_id: string; period: string; cashier_id: string | null }[]) {
     if (row.cashier_id) {
@@ -110,6 +112,7 @@ export default async function CashierQuickPage({
             today={today}
             devices={devices}
             types={types}
+            names={names}
             submitted={params.submitted === "1"}
             submittedNotice={params.submitted === "1" ? { cashier: params.cashier, device: params.device, shift: params.shift } : undefined}
             submittedBySlot={submittedBySlot}

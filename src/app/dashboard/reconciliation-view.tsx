@@ -30,7 +30,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
   if (actor.role !== "company_admin" || !actor.company_id) throw new Error("Company administrator access required.");
   const day = validDay(date) ? date! : businessToday(company.timezone);
   const period = shift === "morning" || shift === "night" ? shift : "all";
-  const [types, people, fundings, allocations, shifts, reports, wallets, devices, acceptedResult] = await Promise.all([
+  const [types, people, fundings, allocations, shifts, reports, wallets, devices, acceptedResult, struckResult] = await Promise.all([
     readAll<MoneyType>((a, b) => supabase.from("balance_types").select("id,name,active").eq("company_id", actor.company_id).order("id").range(a, b)),
     readAll<Person>((a, b) => supabase.from("profiles").select("id,full_name,role,active").eq("company_id", actor.company_id).order("id").range(a, b)),
     readAll<Transfer>((a, b) => supabase.from("fundings_app").select("id,confirmer_id,balance_type_id,amount,period,created_by,created_at,business_date,reference,notes").eq("company_id", actor.company_id).eq("business_date", day).order("id").range(a, b)),
@@ -40,11 +40,14 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
     readAll<Wallet>((a, b) => supabase.rpc("simple_cashier_wallet_summary", { p_date: day, p_shift: null }).order("shift_id").order("balance_type_id").range(a, b)),
     readAll<{ id: string; name: string }>((a, b) => supabase.from("devices").select("id,name").eq("company_id", actor.company_id).order("id").range(a, b)),
     supabase.from("accepted_report_differences").select("stage,period,person_id,shift_id,balance_type_id").eq("company_id", actor.company_id).eq("business_date", day),
+    supabase.from("struck_report_rows").select("stage,period,person_id,shift_id,balance_type_id").eq("company_id", actor.company_id).eq("business_date", day),
   ]);
   const acceptedRows = acceptedResult.error ? [] : (acceptedResult.data ?? []) as { stage: string; period: string; person_id: string | null; shift_id: string | null; balance_type_id: string }[];
-  const acceptedKey = (stageName: string, shiftPeriod: string, personId: string | null, shiftId: string | null, typeId: string) =>
+  const struckRows = struckResult.error ? [] : (struckResult.data ?? []) as { stage: string; period: string; person_id: string | null; shift_id: string | null; balance_type_id: string }[];
+  const rowMarkerKey = (stageName: string, shiftPeriod: string, personId: string | null, shiftId: string | null, typeId: string) =>
     JSON.stringify(stageName === "cashier" && shiftId ? [stageName, shiftPeriod, shiftId, typeId] : [stageName, shiftPeriod, personId ?? "unclaimed", null, typeId]);
-  const acceptedKeys = new Set(acceptedRows.map((entry) => acceptedKey(entry.stage, entry.period, entry.person_id, entry.shift_id ?? null, entry.balance_type_id)));
+  const acceptedKeys = new Set(acceptedRows.map((entry) => rowMarkerKey(entry.stage, entry.period, entry.person_id, entry.shift_id ?? null, entry.balance_type_id)));
+  const struckKeys = new Set(struckRows.map((entry) => rowMarkerKey(entry.stage, entry.period, entry.person_id, entry.shift_id ?? null, entry.balance_type_id)));
   const ids = [...fundings, ...allocations].map((entry) => entry.id);
   const corrections = await latestTransferCorrections(supabase, ids);
   const excluded = new Set<string>();
@@ -66,7 +69,10 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
   const sorted = rows.filter((row) => !deviceId || row.shift?.device_id === deviceId)
     .sort((a, b) => personName(a.personId).localeCompare(personName(b.personId)) || a.period.localeCompare(b.period) || typeName(a.typeId).localeCompare(typeName(b.typeId)));
   function isAccepted(row: Comparison) {
-    return acceptedKeys.has(acceptedKey(row.stage, row.period, row.personId, row.shift?.id ?? null, row.typeId));
+    return acceptedKeys.has(rowMarkerKey(row.stage, row.period, row.personId, row.shift?.id ?? null, row.typeId));
+  }
+  function isStruck(row: Comparison) {
+    return struckKeys.has(rowMarkerKey(row.stage, row.period, row.personId, row.shift?.id ?? null, row.typeId));
   }
   function amountClass(row: Comparison, check: "receipt" | "balance") {
     if (!row.report || row.issues.length) return "";
@@ -106,7 +112,8 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
             const canEdit = (row.period === "morning" || row.period === "night") && (stage === "confirmer" || !!row.shift);
             const absDiff = row.balanceDifference === null ? null : row.balanceDifference < BigInt(0) ? -row.balanceDifference : row.balanceDifference;
             const accepted = isAccepted(row);
-            return <tr key={row.key}>
+            const struck = isStruck(row);
+            return <tr key={row.key} className={struck ? styles.rowStruck : undefined}>
               <th scope="row">{personName(row.personId)}{row.shift && <small>{devices.find((device) => device.id === row.shift?.device_id)?.name ?? "Unknown device"}</small>}</th>
               <td className={styles.shiftCell}>{periodName(row.period)}</td>
               <td data-label="Money type">{name}</td>
@@ -134,6 +141,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
                 differenceDisplay={absDiff !== null ? show(absDiff, row.typeId) : "—"}
                 hasBalanceDifference={absDiff !== null && absDiff !== BigInt(0)}
                 accepted={accepted}
+                struck={struck}
                 receiptClass={amountClass(row, "receipt")}
                 balanceClass={amountClass(row, "balance")}
                 editable={canEdit}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
+import { ReportNameField } from "@/components/report-name-field";
 import { SubmitButton } from "@/components/submit-button";
 import { balanceCurrencySymbol, formatBalanceAmount } from "@/lib/amount-format";
 import { shiftDisplayLabel } from "@/lib/format";
@@ -34,6 +35,7 @@ export function ConfirmerQuickForm({
   today,
   devices,
   types,
+  names,
   submitted,
   submittedNotice,
   submittedByPeriod,
@@ -42,6 +44,7 @@ export function ConfirmerQuickForm({
   today: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
+  names: string[];
   submitted: boolean;
   submittedNotice?: { confirmer?: string; shift?: string };
   submittedByPeriod: Record<string, string>;
@@ -144,19 +147,7 @@ export function ConfirmerQuickForm({
 
       <section className={styles.card} aria-label="Confirmer details">
         <div className={styles.amountGrid}>
-          <div className={styles.amountField}>
-            <label htmlFor="confirmer-name">Your name</label>
-            <input
-              id="confirmer-name"
-              name="confirmer_name"
-              type="text"
-              required
-              maxLength={120}
-              placeholder="Enter your full name"
-              value={draft.confirmerName}
-              onChange={(event) => writeDraft({ ...draft, confirmerName: event.target.value })}
-            />
-          </div>
+          <ReportNameField name="confirmer_name" names={names} value={draft.confirmerName} onValueChange={(value) => writeDraft({ ...draft, confirmerName: value })} />
           <CustomSelect
             key={`shift:${draft.period}`}
             label="Shift"

@@ -53,7 +53,7 @@ export default async function ConfirmerQuickPage({
   const [devicesResult, typesResult, profilesResult, todayReportsResult, telecelReportsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
-    admin.from("profiles").select("id,full_name").eq("company_id", company.id).eq("role", "confirmer"),
+    admin.from("profiles").select("id,full_name,active").eq("company_id", company.id).eq("role", "confirmer"),
     admin.from("staff_daily_money_reports").select("actor_id,period").eq("company_id", company.id).eq("business_date", today).is("shift_id", null).order("created_at", { ascending: false }),
     admin
       .from("boss_remittance_reports_app")
@@ -70,7 +70,9 @@ export default async function ConfirmerQuickPage({
 
   const devices = (devicesResult.data ?? []) as { id: string; name: string }[];
   const types = (typesResult.data ?? []) as { id: string; name: string }[];
-  const nameById = new Map(((profilesResult.data ?? []) as { id: string; full_name: string }[]).map((p) => [p.id, p.full_name]));
+  const profiles = (profilesResult.data ?? []) as { id: string; full_name: string; active: boolean }[];
+  const nameById = new Map(profiles.map((p) => [p.id, p.full_name]));
+  const names = [...new Set(profiles.filter((p) => p.active).map((p) => p.full_name))].sort((a, b) => a.localeCompare(b));
   const submittedByPeriod: Record<string, string> = {};
   for (const row of (todayReportsResult.data ?? []) as { actor_id: string; period: string }[]) {
     if (!submittedByPeriod[row.period]) {
@@ -145,6 +147,7 @@ export default async function ConfirmerQuickPage({
           <ConfirmerTelecelForm
             companyId={company.id}
             today={today}
+            names={names}
             submitted={params.telecel_submitted === "1"}
             submittedNotice={
               params.telecel_submitted === "1"
@@ -163,6 +166,7 @@ export default async function ConfirmerQuickPage({
             today={today}
             devices={devices}
             types={types}
+            names={names}
             submitted={params.submitted === "1"}
             submittedNotice={params.submitted === "1" ? { confirmer: params.confirmer, shift: params.shift } : undefined}
             submittedByPeriod={submittedByPeriod}

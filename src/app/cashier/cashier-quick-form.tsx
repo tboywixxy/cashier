@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
+import { ReportNameField } from "@/components/report-name-field";
 import { SubmitButton } from "@/components/submit-button";
 import { balanceCurrencySymbol } from "@/lib/amount-format";
 import { shiftDisplayLabel } from "@/lib/format";
@@ -33,6 +34,7 @@ export function CashierQuickForm({
   today,
   devices,
   types,
+  names,
   submitted,
   submittedNotice,
   submittedBySlot,
@@ -41,6 +43,7 @@ export function CashierQuickForm({
   today: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
+  names: string[];
   submitted: boolean;
   submittedNotice?: { cashier?: string; device?: string; shift?: string };
   submittedBySlot: Record<string, string>;
@@ -136,19 +139,7 @@ export function CashierQuickForm({
 
       <section className={styles.card} aria-label="Shift details">
         <div className={styles.selectGrid}>
-          <div className={styles.amountField}>
-            <label htmlFor="cashier-name">Your name</label>
-            <input
-              id="cashier-name"
-              name="cashier_name"
-              type="text"
-              required
-              maxLength={120}
-              placeholder="Enter your full name"
-              value={draft.cashierName}
-              onChange={(event) => writeDraft({ ...draft, cashierName: event.target.value })}
-            />
-          </div>
+          <ReportNameField name="cashier_name" names={names} value={draft.cashierName} onValueChange={(value) => writeDraft({ ...draft, cashierName: value })} />
           <CustomSelect
             key={`device:${draft.deviceId}`}
             label="Device used"

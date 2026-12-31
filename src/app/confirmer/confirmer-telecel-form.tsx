@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
+import { ReportNameField } from "@/components/report-name-field";
 import { SubmitButton } from "@/components/submit-button";
 import { formatBalanceAmount } from "@/lib/amount-format";
 import { REMITTANCE_SLOTS, slotLabel, type RemittanceSlot } from "@/lib/boss-remittances";
@@ -35,12 +36,14 @@ function subscribeDraft(callback: () => void) {
 export function ConfirmerTelecelForm({
   companyId,
   today,
+  names,
   submitted,
   submittedNotice,
   submittedBySlot,
 }: {
   companyId: string;
   today: string;
+  names: string[];
   submitted: boolean;
   submittedNotice?: { confirmer?: string; slot?: string };
   submittedBySlot: Partial<Record<RemittanceSlot, TelecelSlotSummary>>;
@@ -154,19 +157,7 @@ export function ConfirmerTelecelForm({
 
       <section className={styles.card} aria-label="Telecel report details">
         <div className={styles.amountGrid}>
-          <div className={styles.amountField}>
-            <label htmlFor="telecel-confirmer-name">Your name</label>
-            <input
-              id="telecel-confirmer-name"
-              name="confirmer_name"
-              type="text"
-              required
-              maxLength={120}
-              placeholder="Enter your full name"
-              value={draft.confirmerName}
-              onChange={(event) => writeDraft({ ...draft, confirmerName: event.target.value })}
-            />
-          </div>
+          <ReportNameField name="confirmer_name" names={names} value={draft.confirmerName} onValueChange={(value) => writeDraft({ ...draft, confirmerName: value })} />
           <CustomSelect
             key={`telecel-slot:${draft.reportSlot}`}
             label="Report time"

@@ -257,12 +257,11 @@ export async function inviteStaff(form: FormData) {
     const role = required(form.get("role"), "Role", 20);
     if (!["company_admin", "confirmer", "cashier"].includes(role))
       throw new Error("Invalid staff role");
-    const shiftSlots = role === "cashier" ? selectedShiftSlots(form) : [];
-    const confirmerPeriods = role === "confirmer" ? selectedConfirmerPeriods(form) : [];
     const staffEmail = email(form.get("email"));
     const name = required(form.get("full_name"), "Name", 120);
     const rawPassword = form.get("password");
     const password = typeof rawPassword === "string" ? rawPassword : "";
+    if (role !== "company_admin" && password) throw new InputError("Passwords are only set for admin accounts.");
     if (password && (password.length < 12 || password.length > 200 || !password.trim()))
       throw new InputError("Use a password between 12 and 200 characters.");
     const admin = createAdminClient();
@@ -289,15 +288,6 @@ export async function inviteStaff(form: FormData) {
     if (profileError) {
       await admin.auth.admin.deleteUser(data.user.id);
       throw profileError;
-    }
-    if (shiftSlots.length || confirmerPeriods.length) {
-      const { error: assignmentError } = role === "cashier"
-        ? await supabase.rpc("set_cashier_shift_assignments", { p_cashier: data.user.id, p_slots: shiftSlots })
-        : await supabase.rpc("set_confirmer_shift_assignments", { p_confirmer: data.user.id, p_periods: confirmerPeriods });
-      if (assignmentError) {
-        await admin.auth.admin.deleteUser(data.user.id);
-        throw assignmentError;
-      }
     }
     const { error: auditError } = await admin.from("audit_events").insert({
       company_id: actor.company_id,
@@ -400,7 +390,7 @@ export async function setInitialStaffPassword(form: FormData) {
     const { data: staff, error: staffError } = await admin.from("profiles")
       .select("id,company_id,role,full_name,active").eq("id", staffId).eq("company_id", companyId).maybeSingle();
     fail(staffError);
-    if (!staff || !staff.active || !["company_admin", "cashier", "confirmer"].includes(staff.role) || (actor.role === "platform_admin" && staff.role !== "company_admin"))
+    if (!staff || !staff.active || staff.role !== "company_admin")
       throw new InputError("Choose an active member of your team.");
     const { data, error: lookupError } = await admin.auth.admin.getUserById(staffId);
     fail(lookupError);
@@ -635,27 +625,131 @@ async function requireCompanyToday(
 
 export async function setFundingTotalsBatch(form: FormData) {
   await perform(async () => {
-    const { supabase } = await requireActor(["company_admin"]);
+    const { supabase, actor } = await requireActor(["company_admin"]);
+    if (!actor.company_id) throw new InputError("Company not found.");
     const period = required(form.get("period"), "Shift", 20);
     if (!["morning", "night"].includes(period)) throw new InputError("Choose Morning or Night shift.");
-    const rows: { confirmer_id: string; balance_type_id: string; amount: string }[] = [];
-    for (const [key, value] of form.entries()) {
-      if (!key.startsWith("amount:")) continue;
-      const [, confirmerId, typeId, extra] = key.split(":");
-      if (extra) throw new InputError("Invalid funding row.");
-      const raw = typeof value === "string" ? value.trim() : "";
-      rows.push({
-        confirmer_id: uuid(confirmerId, "confirmer"),
-        balance_type_id: uuid(typeId, "balance type"),
-        amount: raw === "" ? "0" : amount(raw, true),
+    const businessDate = date(form.get("business_date"));
+    const rowIds = form.getAll("row_id");
+    if (!rowIds.length || rowIds.length > 50 || rowIds.some((id) => typeof id !== "string" || !/^\d+$/.test(id)) || new Set(rowIds).size !== rowIds.length)
+      throw new InputError("Choose at least one confirmer.");
+    const admin = createAdminClient();
+    const [profilesResult, typesResult] = await Promise.all([
+      admin.from("profiles").select("id,full_name,active").eq("company_id", actor.company_id).eq("role", "confirmer"),
+      supabase.from("balance_types").select("id").eq("company_id", actor.company_id).eq("active", true),
+    ]);
+    fail(profilesResult.error);
+    fail(typesResult.error);
+    const profiles = profilesResult.data ?? [];
+    const types = typesResult.data ?? [];
+    if (!types.length) throw new InputError("Add an active money type first.");
+    const draftRows = rowIds.map((rowId) => {
+      const key = String(rowId);
+      const original = optional(form.get(`original:${key}`), 36);
+      const selected = optional(form.get(`confirmer:${key}`), 36);
+      const newName = optional(form.get(`new_name:${key}`), 120).trim();
+      if (!selected && !newName || selected && newName) throw new InputError("Choose a confirmer or enter a new name.");
+      const originalId = original ? uuid(original, "original confirmer") : "";
+      const selectedId = selected ? uuid(selected, "confirmer") : "";
+      if (originalId && !profiles.some((person) => person.id === originalId)) throw new InputError("The original confirmer was not found.");
+      if (selectedId && !profiles.some((person) => person.id === selectedId && person.active)) throw new InputError("Choose an active confirmer.");
+      const amounts = types.map((type) => {
+        const value = form.get(`amount:${key}:${type.id}`);
+        if (typeof value !== "string") throw new InputError("A money type is missing.");
+        return { balance_type_id: type.id, amount: value.trim() ? amount(value, true) : "0" };
       });
+      return { originalId, selectedId, newName, amounts };
+    });
+    const originalIds = draftRows.map((row) => row.originalId).filter(Boolean);
+    if (new Set(originalIds).size !== originalIds.length) throw new InputError("A saved confirmer appears more than once.");
+    const chosenNames = draftRows.map((row) => {
+      if (row.selectedId) return `id:${row.selectedId}`;
+      const normalized = row.newName.toLowerCase();
+      const existing = profiles.find((person) => person.full_name.trim().toLowerCase() === normalized);
+      return existing ? `id:${existing.id}` : `name:${normalized}`;
+    });
+    if (new Set(chosenNames).size !== chosenNames.length) throw new InputError("Choose each confirmer only once.");
+    const changedOriginals = draftRows.filter((row) => row.originalId && row.originalId !== (row.selectedId || profiles.find((person) => person.full_name.trim().toLowerCase() === row.newName.toLowerCase())?.id)).map((row) => row.originalId);
+    if (changedOriginals.length) {
+      const existingFundings = await admin.from("fundings").select("id")
+        .eq("company_id", actor.company_id).eq("business_date", businessDate).eq("period", period)
+        .in("confirmer_id", changedOriginals);
+      fail(existingFundings.error);
+      const fundingIds = (existingFundings.data ?? []).map((entry) => entry.id);
+      if (fundingIds.length) {
+        const [receipts, confirmedResponses] = await Promise.all([
+          admin.from("receipts").select("id").eq("company_id", actor.company_id).in("funding_id", fundingIds).limit(1),
+          admin.from("transfer_responses").select("id").eq("company_id", actor.company_id).in("funding_id", fundingIds).eq("status", "confirmed").limit(1),
+        ]);
+        fail(receipts.error);
+        fail(confirmedResponses.error);
+        if (receipts.data?.length || confirmedResponses.data?.length)
+          throw new InputError("This confirmer has confirmed funding for the shift. Its recipient cannot be changed here.");
+      }
     }
-    if (!rows.length) throw new InputError("No amounts to save.");
+
+    for (const row of draftRows) {
+      if (!row.newName) continue;
+      const match = profiles.find((person) => person.full_name.trim().toLowerCase() === row.newName.toLowerCase());
+      if (match) {
+        row.selectedId = match.id;
+        if (!match.active) {
+          fail((await admin.from("profiles").update({ active: true }).eq("id", match.id).eq("company_id", actor.company_id)).error);
+        }
+      } else {
+        const placeholderEmail = `confirmer.${randomUUID()}@no-login.local`;
+        const created = await admin.auth.admin.createUser({ email: placeholderEmail, email_confirm: true });
+        fail(created.error);
+        if (!created.data.user) throw new Error("Could not register confirmer name.");
+        const inserted = await admin.from("profiles").insert({
+          id: created.data.user.id, company_id: actor.company_id, full_name: row.newName,
+          email: placeholderEmail, role: "confirmer", active: true,
+        });
+        if (inserted.error) {
+          await admin.auth.admin.deleteUser(created.data.user.id);
+          throw inserted.error;
+        }
+        row.selectedId = created.data.user.id;
+        profiles.push({ id: row.selectedId, full_name: row.newName, active: true });
+        const { error: auditError } = await admin.from("audit_events").insert({
+          company_id: actor.company_id,
+          actor_id: actor.id,
+          affected_actor_id: row.selectedId,
+          action: "staff.added",
+          subject_id: row.selectedId,
+          details: { role: "confirmer", affected_name: row.newName, actor_name: actor.full_name, source: "funding_popup" },
+        });
+        if (auditError) console.error("Confirmer creation activity could not be recorded", auditError);
+      }
+    }
+    const selectedIds = draftRows.map((row) => row.selectedId);
+    if (new Set(selectedIds).size !== selectedIds.length) throw new InputError("Choose each confirmer only once.");
+    const rows: { confirmer_id: string; balance_type_id: string; amount: string }[] = [];
+    for (const row of draftRows) {
+      if (row.originalId && row.originalId !== row.selectedId) {
+        for (const type of types) rows.push({ confirmer_id: row.originalId, balance_type_id: type.id, amount: "0" });
+      }
+    }
+    for (const row of draftRows) {
+      for (const entry of row.amounts) rows.push({ confirmer_id: row.selectedId, ...entry });
+    }
     fail((await supabase.rpc("admin_set_funding_totals", {
-      p_date: date(form.get("business_date")),
+      p_date: businessDate,
       p_period: period,
       p_rows: rows,
     })).error);
+    for (const row of draftRows) {
+      if (!row.originalId || row.originalId === row.selectedId) continue;
+      const { error: auditError } = await admin.from("audit_events").insert({
+        company_id: actor.company_id,
+        actor_id: actor.id,
+        affected_actor_id: row.selectedId,
+        action: "admin.funding_recipient_changed",
+        subject_id: row.selectedId,
+        details: { actor_name: actor.full_name, previous_confirmer_id: row.originalId, confirmer_id: row.selectedId, business_date: businessDate, period },
+      });
+      if (auditError) console.error("Funding recipient change activity could not be recorded", auditError);
+    }
   }, dashboardDestination(form.get("return_to"), "/dashboard"));
 }
 
@@ -1048,6 +1142,30 @@ export async function adminAcceptReportDifference(form: FormData) {
       p_person: personId,
       p_shift: stage === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
       p_type: uuid(form.get("balance_type_id"), "balance type"),
+    })).error);
+  }, dashboardDestination(form.get("return_to"), "/dashboard"));
+}
+
+export async function adminToggleReportStrikethrough(form: FormData) {
+  await perform(async () => {
+    const { supabase } = await requireActor(["company_admin"]);
+    const stage = required(form.get("stage"), "Stage", 20);
+    if (stage !== "confirmer" && stage !== "cashier") throw new InputError("Invalid report type.");
+    const period = required(form.get("period"), "Shift", 20);
+    if (period !== "morning" && period !== "night") throw new InputError("Choose Morning or Night shift.");
+    const rawPerson = form.get("person_id");
+    const personId = stage === "cashier" && (rawPerson === "unclaimed" || rawPerson === "" || rawPerson === null)
+      ? null
+      : uuid(rawPerson, "team member");
+    const struck = form.get("struck") === "true";
+    fail((await supabase.rpc("admin_toggle_report_strikethrough", {
+      p_date: date(form.get("business_date")),
+      p_period: period,
+      p_stage: stage,
+      p_person: personId,
+      p_shift: stage === "cashier" ? uuid(form.get("shift_id"), "shift") : null,
+      p_type: uuid(form.get("balance_type_id"), "balance type"),
+      p_struck: struck,
     })).error);
   }, dashboardDestination(form.get("return_to"), "/dashboard"));
 }

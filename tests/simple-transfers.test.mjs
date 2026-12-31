@@ -184,6 +184,13 @@ test('new transfers count immediately and save sender-entered before and after b
     assert.equal((await as(admin,'select amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,openDevice,type])).rows[0].amount,'25.00');
     await as(admin,'select public.admin_accept_report_difference($1,$2,$3,$4,$5,$6)',[today,'night','cashier',null,unclaimedShiftId,type]);
     assert.equal((await as(admin,'select count(*)::int as count from public.accepted_report_differences where shift_id=$1 and person_id is null and balance_type_id=$2',[unclaimedShiftId,type])).rows[0].count,1);
+    await as(admin,'select public.admin_toggle_report_strikethrough($1,$2,$3,$4,$5,$6,$7)',[today,'morning','confirmer',confirmer,null,type,true]);
+    assert.equal((await as(admin,'select count(*)::int as count from public.struck_report_rows where person_id=$1 and balance_type_id=$2',[confirmer,type])).rows[0].count,1);
+    await as(admin,'select public.admin_toggle_report_strikethrough($1,$2,$3,$4,$5,$6,$7)',[today,'morning','confirmer',confirmer,null,type,false]);
+    assert.equal((await as(admin,'select count(*)::int as count from public.struck_report_rows where person_id=$1 and balance_type_id=$2',[confirmer,type])).rows[0].count,0);
+    await as(admin,'select public.admin_toggle_report_strikethrough($1,$2,$3,$4,$5,$6,$7)',[today,'night','cashier',null,unclaimedShiftId,type,true]);
+    assert.equal((await as(admin,'select count(*)::int as count from public.struck_report_rows where shift_id=$1 and balance_type_id=$2',[unclaimedShiftId,type])).rows[0].count,1);
+    await assert.rejects(as(confirmer,'select public.admin_toggle_report_strikethrough($1,$2,$3,$4,$5,$6,$7)',[today,'morning','confirmer',confirmer,null,type,true]),/Not allowed/);
     const openShiftId = (await as(cashier,'select public.start_open_cashier_shift($1,$2,$3) as id',[openDevice,'night',today])).rows[0].id;
     assert.equal(openShiftId,unclaimedShiftId);
     const claimedRow = (await as(admin,'select cashier_id,amount from public.cashier_transfer_totals($1) where device_id=$2 and balance_type_id=$3',[today,openDevice,type])).rows[0];

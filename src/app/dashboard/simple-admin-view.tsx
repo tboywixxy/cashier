@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { SendMoneyModal } from "@/components/send-money-modal";
 import { DashboardTabs } from "@/components/dashboard-tabs";
-import { setFundingTotalsBatch } from "@/app/actions";
-import { AmountInput } from "@/components/amount-input";
-import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Empty } from "@/components/ui";
 import { businessToday, currentShiftPeriod, displayTime, shiftDisplayLabel, subscriptionActive } from "@/lib/format";
 import { formatBalanceAmount } from "@/lib/amount-format";
 import { latestTransferCorrections } from "@/lib/latest-transfer-corrections";
 import { ReconciliationView } from "./reconciliation-view";
 import { isCreditedTransfer, transferEvents, transferState } from "@/lib/transfer-state";
+import { FundingTotalsForm } from "./funding-totals-form";
 import type { Actor } from "@/lib/auth";
 import type { createClient } from "@/lib/supabase/server";
 import type { Company } from "./views";
@@ -24,7 +22,7 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : businessToday(company.timezone);
   const historyDate = section === "operations" ? date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null : day;
   const shiftFilter = shift === "morning" || shift === "night" ? shift : section === "overview" ? currentShiftPeriod(company.timezone) : "all";
-  const [typeResult, peopleResult, shiftSummaryResult, fundingResult, allocationResult, shiftsResult, devicesResult, summaryResult, reportResult, totalsResult, confirmerAssignmentResult] = await Promise.all([
+  const [typeResult, peopleResult, shiftSummaryResult, fundingResult, allocationResult, shiftsResult, devicesResult, summaryResult, reportResult, totalsResult] = await Promise.all([
     supabase.from("balance_types").select("id,name,active").eq("company_id", actor.company_id).order("name"),
     supabase.from("profiles").select("id,full_name,role,active").eq("company_id", actor.company_id).order("full_name"),
     supabase.rpc("admin_confirmer_shift_summary", { p_date: day }),
@@ -35,14 +33,11 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
     supabase.rpc("simple_cashier_wallet_summary", { p_date: day, p_shift: null }),
     supabase.rpc("staff_daily_money_summary", { p_date: day, p_shift: null }),
     supabase.rpc("cashier_transfer_totals", { p_date: day }),
-    supabase.from("confirmer_shift_assignments").select("confirmer_id,period").eq("company_id", actor.company_id),
   ]);
-  for (const result of [typeResult, peopleResult, shiftSummaryResult, fundingResult, allocationResult, shiftsResult, devicesResult, summaryResult, reportResult, totalsResult, confirmerAssignmentResult]) if (result.error) throw result.error;
+  for (const result of [typeResult, peopleResult, shiftSummaryResult, fundingResult, allocationResult, shiftsResult, devicesResult, summaryResult, reportResult, totalsResult]) if (result.error) throw result.error;
   const types = ((typeResult.data ?? []) as Type[]).filter((type) => type.active);
   const people = (peopleResult.data ?? []) as Person[];
   const confirmers = people.filter((person) => person.role === "confirmer" && person.active);
-  const confirmerAssignments = (confirmerAssignmentResult.data ?? []) as { confirmer_id: string; period: string }[];
-  const availableConfirmers = confirmers.filter(person => !confirmerAssignments.some(item => item.confirmer_id === person.id) || confirmerAssignments.some(item => item.confirmer_id === person.id && item.period === shiftFilter));
   const shiftSummaries = (shiftSummaryResult.data ?? []) as ShiftSummaryRow[];
   const fundings = ((fundingResult.data ?? []) as Entry[]).filter((entry) => types.some((type) => type.id === entry.balance_type_id));
   const allocations = ((allocationResult.data ?? []) as Entry[]).filter((entry) => types.some((type) => type.id === entry.balance_type_id));
@@ -108,24 +103,20 @@ export async function SimpleAdminView({ supabase, actor, company, section, date,
     .filter((entry) => shiftFilter === "all" || periodOfEntry(entry) === shiftFilter)
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
     .slice(0, 100);
-  const sendForm = (availableConfirmers.length && types.length ? (
-    <form action={setFundingTotalsBatch} className="funding-table-form" data-managed-submit>
-      <input type="hidden" name="return_to" value={`${basePath}?date=${day}${shiftParam}`} />
-      <input type="hidden" name="business_date" value={day} />
-      <input type="hidden" name="period" value={shiftFilter} />
-      <p className="tiny">{shiftDisplayLabel(shiftFilter, true)} · {day}. Edit the total amount sent to each confirmer directly.</p>
-      <div className="tablewrap"><table className="table"><thead><tr><th scope="col">Confirmer</th>{types.map((type) => <th scope="col" key={type.id}>{type.name}</th>)}</tr></thead><tbody>
-        {availableConfirmers.map((person) => <tr key={person.id}><th scope="row">{person.full_name}</th>{types.map((type) => {
-          const savedTotal = shiftSummaries.find((row) => row.confirmer_id === person.id && row.period === shiftFilter && row.balance_type_id === type.id)?.boss_sent ?? "0";
-          return <td key={type.id}>
-            <label className="sr-only" htmlFor={`funding-${person.id}-${type.id}`}>{person.full_name} · {type.name} total amount sent</label>
-            <AmountInput id={`funding-${person.id}-${type.id}`} name={`amount:${person.id}:${type.id}`} min="0" defaultValue={savedTotal} placeholder="0" />
-          </td>;
-        })}</tr>)}
-      </tbody></table></div>
-      <SubmitButton pendingLabel="Saving…" disabled={!subscriptionActive(company)}>Save amounts</SubmitButton>
-    </form>
-  ) : <Empty text="Add an active confirmer and a money type first." />);
+  const fundingPeriod = shiftFilter === "morning" || shiftFilter === "night" ? shiftFilter : currentShiftPeriod(company.timezone);
+  const savedFundingRows = confirmers.map((person) => ({
+    confirmerId: person.id,
+    amounts: Object.fromEntries(types.map((type) => [type.id, shiftSummaries.find((row) => row.confirmer_id === person.id && row.period === fundingPeriod && row.balance_type_id === type.id)?.boss_sent ?? "0"])),
+  })).filter((row) => Object.values(row.amounts).some((value) => Number(value) > 0));
+  const sendForm = types.length ? <FundingTotalsForm
+    confirmers={confirmers}
+    types={types}
+    savedRows={savedFundingRows}
+    day={day}
+    period={fundingPeriod}
+    returnTo={`${basePath}?date=${day}${shiftParam}`}
+    enabled={subscriptionActive(company)}
+  /> : <Empty text="Add an active money type first." />;
   return <div className="grid simple-workspace">
     <div className="admin-report-toolbar span12">
       <form action={basePath} className="admin-date-form">

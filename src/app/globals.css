@@ -2148,10 +2148,15 @@ body:has(.record-drawer[open]) { overflow: hidden; }
 .send-money-modal h2 { margin:0; font-size:21px; }
 .send-money-modal .simple-transfer-form { display:grid; grid-template-columns:1fr; }
 .funding-table-form { display:grid; gap:16px; }
-.funding-table-form .tablewrap { max-height:min(55vh,500px); overflow:auto; }
-.funding-table-form .table th:first-child { min-width:150px; }
+.funding-shift-context { display:grid; gap:4px; margin:0; padding:14px 16px; border-left:4px solid var(--accent); border-radius:8px; background:var(--accent-soft); color:var(--ink); font-size:.94rem; font-weight:600; line-height:1.45; }
+.funding-shift-context strong { font-size:1.08rem; font-weight:750; }
+.funding-table-form .tablewrap { overflow:visible; }
+.funding-table-form .table th:first-child { min-width:220px; }
 .funding-table-form .table td { min-width:110px; }
 .funding-table-form .table td input:not([type="hidden"]) { width:100%; min-width:85px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+.funding-table-form .table th input:not([type="hidden"]) { width:100%; min-height:42px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; font:inherit; }
+.funding-table-form .funding-name-switch { display:flex; width:max-content; margin-top:4px; padding:2px 0; font-size:.82rem; }
+.funding-table-form > .funding-add-confirmer { justify-self:start; padding:2px 0; font-size:.88rem; }
 .funding-saved-amount { margin-bottom:6px; color:var(--foreground); font-weight:650; white-space:nowrap; }
 .funding-table-form > button { justify-self:end; }
 

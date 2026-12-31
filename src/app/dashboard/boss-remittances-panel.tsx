@@ -2,11 +2,12 @@ import { Card } from "@/components/ui";
 import { DashboardTabs } from "@/components/dashboard-tabs";
 import { formatBalanceAmount } from "@/lib/amount-format";
 import { decimal } from "@/lib/admin-reconciliation";
-import { REMITTANCE_SLOTS, type BossRemittanceRow } from "@/lib/boss-remittances";
-import { businessToday, displayTime } from "@/lib/format";
+import { REMITTANCE_SLOTS, type BossRemittanceRow as BossRemittanceRecord } from "@/lib/boss-remittances";
+import { businessToday, displayTime, subscriptionActive } from "@/lib/format";
 import { cents } from "@/lib/money.mjs";
 import type { Actor } from "@/lib/auth";
 import type { createClient } from "@/lib/supabase/server";
+import { BossRemittanceRow } from "./boss-remittance-row";
 import type { Company } from "./views";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -29,6 +30,7 @@ export async function BossRemittancesView({
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : businessToday(company.timezone);
   const reporterRole = mode === "telecel" ? "confirmer" : "customer_care";
   const channel = mode === "telecel" ? "telecel" : "mtn";
+  const editable = subscriptionActive(company);
 
   const result = await supabase
     .from("boss_remittance_reports_app")
@@ -39,13 +41,14 @@ export async function BossRemittancesView({
     .eq("channel", channel)
     .order("slot_seat", { ascending: true });
 
-  const rows = result.error ? [] : ((result.data ?? []) as BossRemittanceRow[]);
+  const rows = result.error ? [] : ((result.data ?? []) as BossRemittanceRecord[]);
 
   if (mode === "telecel") {
     const telecelTotalCents = REMITTANCE_SLOTS.reduce((sum, slot) => {
       const match = rows.find((row) => row.report_slot === slot.value);
       return match ? sum + cents(match.amount) : sum;
     }, BigInt(0));
+    const returnTo = `/dashboard/telecel?date=${day}`;
 
     return (
       <div className="grid simple-workspace">
@@ -70,37 +73,37 @@ export async function BossRemittancesView({
                   <th scope="col">Confirmer</th>
                   <th scope="col">Telecel sent</th>
                   <th scope="col">Submitted</th>
+                  <th scope="col"><span className="sr-only">Edit</span></th>
                 </tr>
               </thead>
               <tbody>
                 {REMITTANCE_SLOTS.map((slot) => {
                   const entry = rows.find((row) => row.report_slot === slot.value);
                   return (
-                    <tr key={slot.value}>
-                      <td><strong>{slot.shortLabel.toUpperCase()}</strong></td>
-                      <td>{entry ? entry.staff_name : <span className="muted">Pending</span>}</td>
-                      <td>
-                        {entry ? (
-                          <strong>{formatBalanceAmount(entry.amount, "telecel")}</strong>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        {entry ? (
-                          displayTime(entry.updated_at || entry.created_at, company.timezone)
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                      </td>
-                    </tr>
+                    <BossRemittanceRow
+                      key={slot.value}
+                      mode="telecel"
+                      day={day}
+                      slot={slot.value}
+                      slotDisplay={slot.shortLabel.toUpperCase()}
+                      seat={1}
+                      staffName={entry?.staff_name}
+                      amountRaw={entry?.amount}
+                      submittedDisplay={
+                        entry
+                          ? displayTime(entry.updated_at || entry.created_at, company.timezone)
+                          : undefined
+                      }
+                      returnTo={returnTo}
+                      editable={editable}
+                    />
                   );
                 })}
               </tbody>
               <tfoot>
                 <tr>
                   <th scope="row" colSpan={2}>Total Telecel sent</th>
-                  <td colSpan={2}>
+                  <td colSpan={3}>
                     <strong>{formatBalanceAmount(decimal(telecelTotalCents), "telecel")}</strong>
                   </td>
                 </tr>
@@ -118,6 +121,7 @@ export async function BossRemittancesView({
     const match = seatRows.find((row) => row.report_slot === slot.value);
     return match ? sum + cents(match.amount) : sum;
   }, BigInt(0));
+  const returnTo = `/dashboard/customer-care?tab=${activeSeat}&date=${day}`;
 
   return (
     <div className="grid simple-workspace">
@@ -152,37 +156,37 @@ export async function BossRemittancesView({
                 <th scope="col">Customer Care {activeSeat}</th>
                 <th scope="col">MTN sent</th>
                 <th scope="col">Submitted</th>
+                <th scope="col"><span className="sr-only">Edit</span></th>
               </tr>
             </thead>
             <tbody>
               {REMITTANCE_SLOTS.map((slot) => {
                 const entry = seatRows.find((row) => row.report_slot === slot.value);
                 return (
-                  <tr key={slot.value}>
-                    <td><strong>{slot.shortLabel.toUpperCase()}</strong></td>
-                    <td>{entry ? entry.staff_name : <span className="muted">Pending</span>}</td>
-                    <td>
-                      {entry ? (
-                        <strong>{formatBalanceAmount(entry.amount, "mtn")}</strong>
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
-                    </td>
-                    <td>
-                      {entry ? (
-                        displayTime(entry.updated_at || entry.created_at, company.timezone)
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
-                    </td>
-                  </tr>
+                  <BossRemittanceRow
+                    key={`${slot.value}:${activeSeat}`}
+                    mode="customer-care"
+                    day={day}
+                    slot={slot.value}
+                    slotDisplay={slot.shortLabel.toUpperCase()}
+                    seat={activeSeat}
+                    staffName={entry?.staff_name}
+                    amountRaw={entry?.amount}
+                    submittedDisplay={
+                      entry
+                        ? displayTime(entry.updated_at || entry.created_at, company.timezone)
+                        : undefined
+                    }
+                    returnTo={returnTo}
+                    editable={editable}
+                  />
                 );
               })}
             </tbody>
             <tfoot>
               <tr>
                 <th scope="row" colSpan={2}>Total MTN sent (Customer Care {activeSeat})</th>
-                <td colSpan={2}>
+                <td colSpan={3}>
                   <strong>{formatBalanceAmount(decimal(seatTotalCents), "mtn")}</strong>
                 </td>
               </tr>

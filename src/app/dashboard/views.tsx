@@ -59,8 +59,6 @@ import { formatAmount, formatBalanceAmount } from "@/lib/amount-format";
 import { getDeletionState } from "@/lib/account-deletion";
 import { DeleteAccountButton } from "@/components/delete-account-button";
 import { TeamPasswordModal } from "@/components/team-password-modal";
-import { TeamShiftModal } from "@/components/team-shift-modal";
-import { ConfirmerShiftModal } from "@/components/confirmer-shift-modal";
 import { ActivityView } from "./activity-view";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -624,17 +622,6 @@ export async function AdminView({
     reports = rows(reportData as Report[] | null),
     lines = rows<unknown>(lineData) as Line[];
   const teamMembers = staff.filter(member => !deletion?.staff.some(item => item.id === member.id && item.completed));
-  const [teamDeviceResult, teamAssignmentResult, confirmerAssignmentResult] = section === "team" ? await Promise.all([
-    supabase.from("devices").select("id,name,active").eq("company_id", actor.company_id).order("name"),
-    supabase.from("device_shift_assignments").select("device_id,period,cashier_id").eq("company_id", actor.company_id),
-    supabase.from("confirmer_shift_assignments").select("confirmer_id,period").eq("company_id", actor.company_id),
-  ]) : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
-  if (teamDeviceResult.error) throw teamDeviceResult.error;
-  if (teamAssignmentResult.error) throw teamAssignmentResult.error;
-  if (confirmerAssignmentResult.error) throw confirmerAssignmentResult.error;
-  const teamDevices = (teamDeviceResult.data ?? []) as { id: string; name: string; active: boolean }[];
-  const teamAssignments = (teamAssignmentResult.data ?? []) as { device_id: string; period: string; cashier_id: string }[];
-  const confirmerAssignments = (confirmerAssignmentResult.data ?? []) as { confirmer_id: string; period: string }[];
   const dayLines = lines.filter((l) =>
     reports.some((r) => r.id === l.report_id),
   );
@@ -1233,7 +1220,6 @@ export async function AdminView({
                       <th>Role</th>
                       <th>Status</th>
                       <th>Activity</th>
-                      <th>Shifts</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -1254,7 +1240,6 @@ export async function AdminView({
                             ? displayTime(s.last_seen_at, company.timezone)
                             : "No activity yet"}
                         </td>
-                        <td>{s.role === "cashier" ? <TeamShiftModal cashier={s} devices={teamDevices} assignments={teamAssignments} /> : s.role === "confirmer" ? <ConfirmerShiftModal confirmer={s} periods={confirmerAssignments.filter(item => item.confirmer_id === s.id).map(item => item.period)} /> : "—"}</td>
                         <td>
                           {s.id !== actor.id && !deletion?.staff.some(item => item.id === s.id) && (
                             <form action={toggleStaff}>
@@ -1273,7 +1258,7 @@ export async function AdminView({
                               </SubmitButton>
                             </form>
                           )}
-                          {s.id !== actor.id && s.active && !deletion?.staff.some(item => item.id === s.id) && <TeamPasswordModal name={s.full_name} staffId={s.id} />}
+                          {s.id !== actor.id && s.role === "company_admin" && s.active && !deletion?.staff.some(item => item.id === s.id) && <TeamPasswordModal name={s.full_name} staffId={s.id} />}
                           {s.id === actor.id && s.role === "company_admin" && <TeamPasswordModal name={s.full_name} staffId={s.id} own />}
                           {deletion && ["cashier", "confirmer"].includes(s.role) && <DeleteAccountButton kind="staff" targetId={s.id} pending={deletion.staff.some(item => item.id === s.id)} />}
                         </td>
@@ -1287,8 +1272,8 @@ export async function AdminView({
             )}
           </Card>}
           {selectedTab === "invite" && <div id="invite-staff" className="span12 invite-anchor">
-          <Card title="Add a team member" description="Add their details and optionally set a password. No invitation email is sent." className="span12 invite-card">
-            <InviteStaffForm devices={teamDevices} />
+          <Card title="Add a team member" description="Add their details. Admin accounts can have a password; no invitation email is sent." className="span12 invite-card">
+            <InviteStaffForm />
           </Card>
           </div>}
         </>

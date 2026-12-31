@@ -26,15 +26,32 @@
 .table .actionCell { white-space: nowrap; text-align: right; }
 .editInput { width: 96px; min-width: 78px; border: 1px solid #c6d0cc; border-radius: 6px; padding: 5px 7px; font: inherit; text-align: right; background: #fff; color: #1d2939; }
 .editActions { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-.editAction, .saveAction, .acceptAction, .cancelAction { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 6px; padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.editAction, .saveAction, .acceptAction, .strikeAction, .cancelAction { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 6px; padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .editAction { background: #e8f0fe; color: #1b56c6; }
 .editAction:hover { background: #d6e4fd; }
 .saveAction { background: #1b56c6; color: #fff; }
 .saveAction:hover { background: #1545a0; }
 .acceptAction { background: #e3f5ec; color: #1e6b46; }
 .acceptAction:hover { background: #cdecd9; }
+.strikeAction { background: #fbeceb; color: #9a2f2c; }
+.strikeAction:hover { background: #f5d8d5; }
 .cancelAction { background: #eef1f5; color: #475467; }
 .cancelAction:hover { background: #e1e6ee; }
+.table tbody tr.rowStruck th,
+.table tbody tr.rowStruck td:not(.actionCell) {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  color: #8b9591 !important;
+  background: #f5f6f7 !important;
+}
+.table tbody tr.rowStruck th small,
+.table tbody tr.rowStruck td:not(.actionCell) small {
+  text-decoration: line-through;
+  color: #9aa39f !important;
+}
+.table tbody tr.rowStruck td:has(input:not([type="hidden"])) {
+  text-decoration: none;
+}
 .note { margin: 0; color: #69756f; font-size: 12px; line-height: 1.5; }
 @media (max-width: 720px) {
   .scroll { border: 0; overflow: visible; }
@@ -101,6 +118,6 @@
   .table .actionCell:empty { display: none; }
   .editAction { width: 100%; min-height: 42px; font-size: 14px; }
   .editActions { display: grid; grid-template-columns: 1fr; gap: 8px; width: 100%; }
-  .saveAction, .acceptAction, .cancelAction { width: 100%; min-height: 42px; font-size: 14px; }
+  .saveAction, .acceptAction, .strikeAction, .cancelAction { width: 100%; min-height: 42px; font-size: 14px; }
   .table .empty { display: block; border: 0; }
 }

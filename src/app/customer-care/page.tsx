@@ -40,14 +40,19 @@ export default async function CustomerCareQuickPage({
   }
 
   const today = businessToday(company.timezone);
-  const todayReportsResult = await admin
-    .from("boss_remittance_reports_app")
-    .select("report_slot,slot_seat,staff_name,amount")
-    .eq("company_id", company.id)
-    .eq("business_date", today)
-    .eq("reporter_role", "customer_care")
-    .eq("channel", "mtn")
-    .order("slot_seat", { ascending: true });
+  const [todayReportsResult, profilesResult] = await Promise.all([
+    admin
+      .from("boss_remittance_reports_app")
+      .select("report_slot,slot_seat,staff_name,amount")
+      .eq("company_id", company.id)
+      .eq("business_date", today)
+      .eq("reporter_role", "customer_care")
+      .eq("channel", "mtn")
+      .order("slot_seat", { ascending: true }),
+    admin.from("profiles").select("full_name").eq("company_id", company.id).eq("role", "customer_care").eq("active", true),
+  ]);
+  if (profilesResult.error) throw profilesResult.error;
+  const names = [...new Set((profilesResult.data ?? []).map((p) => p.full_name))].sort((a, b) => a.localeCompare(b));
 
   const submittedBySlot: Partial<Record<RemittanceSlot, CustomerCareSlotEntry[]>> = {};
   if (!todayReportsResult.error) {
@@ -108,6 +113,7 @@ export default async function CustomerCareQuickPage({
         <CustomerCareMtnForm
           companyId={company.id}
           today={today}
+          names={names}
           submitted={params.submitted === "1"}
           submittedNotice={
             params.submitted === "1"

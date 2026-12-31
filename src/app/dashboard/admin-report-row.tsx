@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from "react";
-import { adminAcceptReportDifference, adminEditStaffReport } from "@/app/actions";
+import { adminAcceptReportDifference, adminEditStaffReport, adminToggleReportStrikethrough } from "@/app/actions";
 import { AmountInput } from "@/components/amount-input";
 import { balanceCurrencySymbol } from "@/lib/amount-format";
 import styles from "./reconciliation.module.css";
@@ -30,6 +30,7 @@ export function AdminReportRow({
   differenceDisplay,
   hasBalanceDifference,
   accepted,
+  struck,
   receiptClass,
   balanceClass,
   editable,
@@ -57,6 +58,7 @@ export function AdminReportRow({
   differenceDisplay: string;
   hasBalanceDifference: boolean;
   accepted: boolean;
+  struck: boolean;
   receiptClass: string;
   balanceClass: string;
   editable: boolean;
@@ -64,10 +66,12 @@ export function AdminReportRow({
   const [editing, setEditing] = useState(false);
   const [saving, startTransition] = useTransition();
   const [accepting, startAcceptTransition] = useTransition();
+  const [striking, startStrikeTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const saveRequested = useRef(false);
   const id = useId();
   const symbol = balanceCurrencySymbol(typeName);
+  const busy = saving || accepting || striking;
 
   function openEditor(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
@@ -79,7 +83,7 @@ export function AdminReportRow({
     saveRequested.current = false;
   }
   function save() {
-    if (saving || accepting || !formRef.current?.reportValidity()) return;
+    if (busy || !formRef.current?.reportValidity()) return;
     saveRequested.current = true;
     formRef.current.requestSubmit();
     saveRequested.current = false;
@@ -91,7 +95,7 @@ export function AdminReportRow({
     });
   }
   function acceptDifference() {
-    if (saving || accepting) return;
+    if (busy) return;
     const data = new FormData();
     data.set("stage", stage);
     data.set("business_date", day);
@@ -102,6 +106,22 @@ export function AdminReportRow({
     data.set("return_to", returnTo);
     startAcceptTransition(async () => {
       await adminAcceptReportDifference(data);
+      setEditing(false);
+    });
+  }
+  function toggleStrikethrough() {
+    if (busy) return;
+    const data = new FormData();
+    data.set("stage", stage);
+    data.set("business_date", day);
+    data.set("period", period);
+    data.set("person_id", personId);
+    if (shiftId) data.set("shift_id", shiftId);
+    data.set("balance_type_id", typeId);
+    data.set("struck", String(!struck));
+    data.set("return_to", returnTo);
+    startStrikeTransition(async () => {
+      await adminToggleReportStrikethrough(data);
       setEditing(false);
     });
   }
@@ -167,11 +187,12 @@ export function AdminReportRow({
       <td className={styles.actionCell}>
         {editable && (editing ? (
           <span className={styles.editActions}>
-            <button type="button" className={styles.saveAction} disabled={saving || accepting} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
+            <button type="button" className={styles.saveAction} disabled={busy} aria-busy={saving} onClick={save}>{saving && <span className="button-spinner" aria-hidden="true" />}{saving ? "Saving…" : "Save"}</button>
             {hasBalanceDifference && !accepted && (
-              <button type="button" className={styles.acceptAction} disabled={saving || accepting} aria-busy={accepting} onClick={acceptDifference}>{accepting && <span className="button-spinner" aria-hidden="true" />}{accepting ? "Accepting…" : "Accept difference"}</button>
+              <button type="button" className={styles.acceptAction} disabled={busy} aria-busy={accepting} onClick={acceptDifference}>{accepting && <span className="button-spinner" aria-hidden="true" />}{accepting ? "Accepting…" : "Accept difference"}</button>
             )}
-            <button type="button" className={styles.cancelAction} disabled={saving || accepting} onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" className={styles.strikeAction} disabled={busy} aria-busy={striking} onClick={toggleStrikethrough}>{striking && <span className="button-spinner" aria-hidden="true" />}{striking ? (struck ? "Restoring…" : "Striking…") : (struck ? "Remove strikethrough" : "Strikethrough")}</button>
+            <button type="button" className={styles.cancelAction} disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
           </span>
         ) : (
           <button type="button" className={styles.editAction} onClick={openEditor}>Edit</button>
