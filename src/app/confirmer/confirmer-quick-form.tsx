@@ -176,7 +176,7 @@ export function ConfirmerQuickForm({
           {devices.map((device) => (
             <div key={device.id} style={{ display: "grid", gap: 10, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
               <strong style={{ fontSize: ".95rem" }}>{device.name}</strong>
-              <div className={styles.selectGrid}>
+              <div className={`${styles.selectGrid} ${types.length === 2 ? styles.centeredDeviceAmounts : ""}`}>
                 {types.map((type) => {
                   const symbol = balanceCurrencySymbol(type.name) || type.name.charAt(0).toUpperCase();
                   const key = `sent:${device.id}:${type.id}`;
