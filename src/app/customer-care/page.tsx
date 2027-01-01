@@ -1,3 +1,5 @@
+import { ReportDatePicker } from "@/components/report-date-picker";
+import { isReportDate } from "@/lib/report-date";
 import { readReportReset } from "@/lib/report-reset";
 import { ReportResetNotice } from "@/components/report-reset-notice";
 import Link from "next/link";
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function CustomerCareQuickPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reset?: string; error?: string; submitted?: string; staff?: string; slot?: string; seat?: string }>;
+  searchParams: Promise<{ date?: string; reset?: string; error?: string; submitted?: string; staff?: string; slot?: string; seat?: string }>;
 }) {
   const params = await searchParams;
   const admin = createAdminClient();
@@ -44,18 +46,20 @@ export default async function CustomerCareQuickPage({
     );
   }
 
-  const today = reset?.day ?? businessToday(company.timezone);
+  const today = businessToday(company.timezone);
+  const selectedDate = reset?.day ?? (isReportDate(params.date) && params.date <= today ? params.date : today);
   const [todayReportsResult, profilesResult] = await Promise.all([
     admin
       .from("boss_remittance_reports_app")
       .select("report_slot,slot_seat,staff_name,amount")
       .eq("company_id", company.id)
-      .eq("business_date", today)
+      .eq("business_date", selectedDate)
       .eq("reporter_role", "customer_care")
       .eq("channel", "mtn")
       .order("slot_seat", { ascending: true }),
     admin.from("profiles").select("full_name").eq("company_id", company.id).eq("role", "customer_care").eq("active", true),
   ]);
+  if (todayReportsResult.error) throw todayReportsResult.error;
   if (profilesResult.error) throw profilesResult.error;
   const names = [...new Set((profilesResult.data ?? []).map((p) => p.full_name))].sort((a, b) => a.localeCompare(b));
 
@@ -83,7 +87,7 @@ export default async function CustomerCareQuickPage({
     day: "numeric",
     year: "numeric",
     timeZone: "UTC",
-  }).format(new Date(`${today}T12:00:00Z`));
+  }).format(new Date(`${selectedDate}T12:00:00Z`));
 
   return (
     <main className={styles.page}>
@@ -109,6 +113,7 @@ export default async function CustomerCareQuickPage({
           </div>
         </section>
 
+        <ReportDatePicker date={selectedDate} today={today} action="/customer-care" fixed={!!reset} />
         <ReportResetNotice reset={reset} />
         {params.error && (
           <div className="banner error" role="alert">
@@ -117,9 +122,10 @@ export default async function CustomerCareQuickPage({
         )}
 
         <CustomerCareMtnForm
+          key={`${selectedDate}:${reset?.id ?? "normal"}`}
           companyId={company.id}
           reset={reset}
-          today={today}
+          reportDate={selectedDate}
           names={names}
           submitted={params.submitted === "1"}
           submittedNotice={

@@ -1,5 +1,7 @@
 "use server";
 
+import { reportDate, reportDateQuery } from "@/lib/report-date";
+
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -45,6 +47,7 @@ export async function submitCashierQuickReport(form: FormData) {
     }
 
     const today = businessToday(company.timezone);
+    const selectedDate = reportDate(form.get("business_date"), today);
     const dayPadded = today.slice(8, 10);
     const dayShort = String(Number(dayPadded));
     if (rawCode !== dayShort && rawCode !== dayPadded) {
@@ -99,17 +102,18 @@ export async function submitCashierQuickReport(form: FormData) {
 
     const submission = await admin.rpc("submit_quick_cashier_report", {
       p_company: companyId, p_actor: cashierId, p_device: deviceId,
-      p_period: period, p_lines: lines, p_clear: resetId,
+      p_period: period, p_lines: lines, p_clear: resetId, p_date: selectedDate,
     });
     if (submission.error) throw submission.error;
 
     revalidatePath("/dashboard");
     summaryQuery = `submitted=1&cashier=${encodeURIComponent(resolvedName)}&device=${encodeURIComponent(device.name)}&shift=${encodeURIComponent(period)}`;
+    summaryQuery += `&date=${selectedDate}`;
     if (resetId) summaryQuery += `&reset=${resetId}`;
   } catch (error) {
     const retryReset = String(form.get("reset_id") ?? "");
     const retryQuery = /^[0-9a-f-]{36}$/i.test(retryReset) ? `&reset=${retryReset}` : "";
-    redirect(`/cashier?error=${encodeURIComponent(errorMessage(error))}${retryQuery}`);
+    redirect(`/cashier?error=${encodeURIComponent(errorMessage(error))}${retryQuery}${reportDateQuery(form)}`);
   }
   redirect(`/cashier?${summaryQuery}`);
 }

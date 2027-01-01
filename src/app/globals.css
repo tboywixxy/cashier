@@ -1240,7 +1240,7 @@ body:has(.dashboard-shell) {
 .report-clear-heading h2 { margin: 0; }
 .clear-records-control label { display: grid; gap: 6px; font-size: 14px; }
 .clear-records-control select { max-width: min(340px, 100%); }
-.clear-records-trigger { color: #a51d2d; border-color: #e7b6bd; background: #fff; }
+.clear-records-trigger { color: #fff; border-color: #e7b6bd; background: #fff; }
 .clear-records-trigger:hover { background: #fff1f2; }
 .clear-records-dialog { box-sizing: border-box; width: min(540px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .clear-records-dialog h2 { margin-bottom: 16px; }

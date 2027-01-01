@@ -66,7 +66,10 @@ test("admin resets clear exactly one report scope and allow a fresh submission",
       await assert.rejects(as(cashier,"select public.report_clear_snapshot_internal($1,$2,$3,$4,$5,$6)",scope), /permission denied/);
       await assert.rejects(as(cashier,"select public.submit_quick_cashier_report($1,$2,$3,$4,$5::jsonb,null)",[company,cashier,device,"morning",lines]), /permission denied/);
       const old = await preview(scope);
-      await saveCashier();
+      // An admin amendment changes the preview; staff duplicates are now rejected.
+      await db.query(`insert into public.staff_daily_money_reports(company_id,actor_id,shift_id,period,business_date,balance_type_id,opening,received,spent,remaining)
+        select company_id,actor_id,shift_id,period,business_date,balance_type_id,opening,received,spent,remaining
+        from public.staff_daily_money_reports where shift_id=$1`,[shift]);
       await assert.rejects(clear(scope,old.version), /Records changed/);
       await assert.rejects(clear(scope,null));
       assert.equal(await scalar("select count(*)::int from public.admin_report_clears"),0);

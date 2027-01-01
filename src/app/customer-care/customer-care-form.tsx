@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ReportResetContext } from "@/lib/report-clear";
+import { reportNameKey } from "@/lib/report-date";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
@@ -38,7 +39,7 @@ function subscribeDraft(callback: () => void) {
 export function CustomerCareMtnForm({
   companyId,
   reset,
-  today,
+  reportDate,
   names,
   submitted,
   submittedNotice,
@@ -46,13 +47,13 @@ export function CustomerCareMtnForm({
 }: {
   companyId: string;
   reset?: ReportResetContext;
-  today: string;
+  reportDate: string;
   names: string[];
   submitted: boolean;
   submittedNotice?: { staff?: string; slot?: string; seat?: string };
   submittedBySlot: Partial<Record<RemittanceSlot, CustomerCareSlotEntry[]>>;
 }) {
-  const storageKey = `customer_care_mtn_draft:${companyId}:${today}:${reset?.id ?? "normal"}`;
+  const storageKey = `customer_care_mtn_draft:${companyId}:${reportDate}:${reset?.id ?? "normal"}`;
   const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
@@ -110,6 +111,9 @@ export function CustomerCareMtnForm({
     ? (submittedBySlot[draft.reportSlot as RemittanceSlot] ?? [])
     : [];
 
+  const alreadySubmitted = selectedEntries.some(entry => reportNameKey(entry.staffName) === reportNameKey(draft.staffName));
+  const blocked = alreadySubmitted || selectedEntries.length >= 2;
+
   const activeBanner = submittedNotice
     ? `MTN report submitted${submittedNotice.staff ? ` by ${submittedNotice.staff}` : ""}${submittedNotice.seat ? ` (Person ${submittedNotice.seat})` : ""}${submittedNotice.slot ? ` · ${slotLabel(submittedNotice.slot, true)}` : ""}.`
     : draft.reportSlot && selectedEntries.length > 0
@@ -122,15 +126,17 @@ export function CustomerCareMtnForm({
       className={styles.form}
       data-managed-submit
     >
-      {activeBanner && (
-        <div className="banner success" role="status">
+      {(activeBanner || blocked) && (
+        <div className={`banner ${blocked ? "error" : "success"}`} role="status">
           {activeBanner}
+          {blocked && ` ${alreadySubmitted ? "You already submitted" : "Both staff slots are already submitted"} for ${reportDate} at ${slotLabel(draft.reportSlot, true)}. Ask your admin to clear the report before submitting again.`}
         </div>
       )}
       <input type="hidden" name="company_id" value={companyId} />
+      <input type="hidden" name="business_date" value={reportDate} />
       {reset && <input type="hidden" name="reset_id" value={reset.id} />}
 
-      <section className={styles.card} aria-label="Today's Customer Care MTN schedule">
+      <section className={styles.card} aria-label="Selected date Customer Care MTN schedule">
         <h2 className={styles.cardTitle}>
           <span className={styles.symbol} data-type="mtn" aria-hidden="true">GH₵</span>
           MTN sent to boss · 2 staff per shift
@@ -204,7 +210,7 @@ export function CustomerCareMtnForm({
           inputMode="numeric"
           placeholder="Enter passcode"
         />
-        <SubmitButton pendingLabel="Submitting MTN report…">Submit MTN report</SubmitButton>
+        <SubmitButton disabled={blocked} pendingLabel="Submitting MTN report…">{blocked ? "Already submitted" : "Submit MTN report"}</SubmitButton>
       </section>
     </form>
   );

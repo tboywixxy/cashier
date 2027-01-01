@@ -33,7 +33,7 @@ function subscribeDraft(callback: () => void) {
 export function CashierQuickForm({
   companyId,
   reset,
-  today,
+  reportDate,
   devices,
   types,
   names,
@@ -43,7 +43,7 @@ export function CashierQuickForm({
 }: {
   companyId: string;
   reset?: ReportResetContext;
-  today: string;
+  reportDate: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
   names: string[];
@@ -51,7 +51,7 @@ export function CashierQuickForm({
   submittedNotice?: { cashier?: string; device?: string; shift?: string };
   submittedBySlot: Record<string, string>;
 }) {
-  const storageKey = `cashier_quick_draft:${companyId}:${today}:${reset?.id ?? "normal"}`;
+  const storageKey = `cashier_quick_draft:${companyId}:${reportDate}:${reset?.id ?? "normal"}`;
   const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
@@ -118,6 +118,7 @@ export function CashierQuickForm({
 
   const selectedSlotKey = draft.deviceId && draft.period ? `${draft.deviceId}:${draft.period}` : "";
   const selectedSubmittedBy = selectedSlotKey ? submittedBySlot[selectedSlotKey] : undefined;
+  const blocked = !!selectedSubmittedBy;
   const selectedDeviceName = devices.find((item) => item.id === draft.deviceId)?.name;
   const activeBanner = draft.period
     ? selectedSubmittedBy
@@ -134,11 +135,13 @@ export function CashierQuickForm({
       data-managed-submit
     >
       {activeBanner && (
-        <div className="banner success" role="status">
+        <div className={`banner ${blocked ? "error" : "success"}`} role="status">
           {activeBanner}
+          {blocked && ` Already submitted for ${reportDate}. Ask your admin to clear this report before submitting again.`}
         </div>
       )}
       <input type="hidden" name="company_id" value={companyId} />
+      <input type="hidden" name="business_date" value={reportDate} />
       {reset && <input type="hidden" name="reset_id" value={reset.id} />}
 
       <section className={styles.card} aria-label="Shift details">
@@ -238,7 +241,7 @@ export function CashierQuickForm({
           inputMode="numeric"
           placeholder="Enter passcode"
         />
-        <SubmitButton pendingLabel="Submitting report…">Submit report</SubmitButton>
+        <SubmitButton disabled={blocked} pendingLabel="Submitting report…">{blocked ? "Already submitted" : "Submit report"}</SubmitButton>
       </section>
     </form>
   );

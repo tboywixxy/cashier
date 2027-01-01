@@ -1,3 +1,5 @@
+import { ReportDatePicker } from "@/components/report-date-picker";
+import { reportNameKey, isReportDate } from "@/lib/report-date";
 import { readReportReset } from "@/lib/report-reset";
 import { ReportResetNotice } from "@/components/report-reset-notice";
 import Link from "next/link";
@@ -16,6 +18,7 @@ export default async function ConfirmerQuickPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    date?: string;
     reset?: string;
     error?: string;
     submitted?: string;
@@ -55,17 +58,18 @@ export default async function ConfirmerQuickPage({
     );
   }
 
-  const today = reset?.day ?? businessToday(company.timezone);
+  const today = businessToday(company.timezone);
+  const selectedDate = reset?.day ?? (isReportDate(params.date) && params.date <= today ? params.date : today);
   const [devicesResult, typesResult, profilesResult, todayReportsResult, telecelReportsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("profiles").select("id,full_name,active").eq("company_id", company.id).eq("role", "confirmer"),
-    admin.from("staff_daily_money_reports").select("actor_id,period").eq("company_id", company.id).eq("business_date", today).is("shift_id", null).order("created_at", { ascending: false }),
+    admin.from("staff_daily_money_reports").select("actor_id,period").eq("company_id", company.id).eq("business_date", selectedDate).is("shift_id", null).order("created_at", { ascending: false }),
     admin
       .from("boss_remittance_reports_app")
       .select("report_slot,staff_name,amount")
       .eq("company_id", company.id)
-      .eq("business_date", today)
+      .eq("business_date", selectedDate)
       .eq("reporter_role", "confirmer")
       .eq("channel", "telecel"),
   ]);
@@ -73,6 +77,7 @@ export default async function ConfirmerQuickPage({
   if (typesResult.error) throw typesResult.error;
   if (profilesResult.error) throw profilesResult.error;
   if (todayReportsResult.error) throw todayReportsResult.error;
+  if (telecelReportsResult.error) throw telecelReportsResult.error;
 
   const devices = (devicesResult.data ?? []) as { id: string; name: string }[];
   const types = (typesResult.data ?? []) as { id: string; name: string }[];
@@ -81,9 +86,8 @@ export default async function ConfirmerQuickPage({
   const names = [...new Set(profiles.filter((p) => p.active).map((p) => p.full_name))].sort((a, b) => a.localeCompare(b));
   const submittedByPeriod: Record<string, string> = {};
   for (const row of (todayReportsResult.data ?? []) as { actor_id: string; period: string }[]) {
-    if (!submittedByPeriod[row.period]) {
-      submittedByPeriod[row.period] = nameById.get(row.actor_id) ?? "Confirmer";
-    }
+    const name = nameById.get(row.actor_id);
+    if (name) submittedByPeriod[`${reportNameKey(name)}:${row.period}`] = name;
   }
   const telecelSubmittedBySlot: Partial<Record<RemittanceSlot, TelecelSlotSummary>> = {};
   if (!telecelReportsResult.error) {
@@ -100,7 +104,7 @@ export default async function ConfirmerQuickPage({
     day: "numeric",
     year: "numeric",
     timeZone: "UTC",
-  }).format(new Date(`${today}T12:00:00Z`));
+  }).format(new Date(`${selectedDate}T12:00:00Z`));
 
   return (
     <main className={styles.page}>
@@ -128,14 +132,14 @@ export default async function ConfirmerQuickPage({
 
         <nav className={styles.modeTabs} aria-label="Confirmer report sections">
           <Link
-            href="/confirmer"
+            href={`/confirmer?date=${selectedDate}`}
             className={`${styles.modeTab} ${activeTab === "shift" ? styles.modeTabActive : ""}`}
             aria-current={activeTab === "shift" ? "page" : undefined}
           >
             Shift report
           </Link>
           <Link
-            href="/confirmer?tab=telecel"
+            href={`/confirmer?tab=telecel&date=${selectedDate}`}
             className={`${styles.modeTab} ${activeTab === "telecel" ? styles.modeTabActive : ""}`}
             aria-current={activeTab === "telecel" ? "page" : undefined}
           >
@@ -143,6 +147,7 @@ export default async function ConfirmerQuickPage({
           </Link>
         </nav>
 
+        <ReportDatePicker date={selectedDate} today={today} action="/confirmer" tab={activeTab} fixed={!!reset} />
         <ReportResetNotice reset={reset} />
         {params.error && (
           <div className="banner error" role="alert">
@@ -152,9 +157,10 @@ export default async function ConfirmerQuickPage({
 
         {activeTab === "telecel" ? (
           <ConfirmerTelecelForm
+            key={`${selectedDate}:${reset?.id ?? "normal"}`}
             companyId={company.id}
             reset={reset}
-            today={today}
+            reportDate={selectedDate}
             names={names}
             submitted={params.telecel_submitted === "1"}
             submittedNotice={
@@ -170,9 +176,10 @@ export default async function ConfirmerQuickPage({
           </div>
         ) : (
           <ConfirmerQuickForm
+            key={`${selectedDate}:${reset?.id ?? "normal"}`}
             companyId={company.id}
             reset={reset}
-            today={today}
+            reportDate={selectedDate}
             devices={devices}
             types={types}
             names={names}

@@ -37,7 +37,7 @@ function subscribeDraft(callback: () => void) {
 export function ConfirmerTelecelForm({
   companyId,
   reset,
-  today,
+  reportDate,
   names,
   submitted,
   submittedNotice,
@@ -45,13 +45,13 @@ export function ConfirmerTelecelForm({
 }: {
   companyId: string;
   reset?: ReportResetContext;
-  today: string;
+  reportDate: string;
   names: string[];
   submitted: boolean;
   submittedNotice?: { confirmer?: string; slot?: string };
   submittedBySlot: Partial<Record<RemittanceSlot, TelecelSlotSummary>>;
 }) {
-  const storageKey = `confirmer_telecel_draft:${companyId}:${today}:${reset?.id ?? "normal"}`;
+  const storageKey = `confirmer_telecel_draft:${companyId}:${reportDate}:${reset?.id ?? "normal"}`;
   const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
@@ -122,17 +122,19 @@ export function ConfirmerTelecelForm({
       data-managed-submit
     >
       {activeBanner && (
-        <div className="banner success" role="status">
+        <div className={`banner ${selectedSlotInfo ? "error" : "success"}`} role="status">
           {activeBanner}
+          {selectedSlotInfo && ` Already submitted for ${reportDate}. Ask your admin to clear this report before submitting again.`}
         </div>
       )}
       <input type="hidden" name="company_id" value={companyId} />
+      <input type="hidden" name="business_date" value={reportDate} />
       {reset && <input type="hidden" name="reset_id" value={reset.id} />}
 
-      <section className={styles.card} aria-label="Today's Telecel remittance schedule">
+      <section className={styles.card} aria-label="Selected date Telecel remittance schedule">
         <h2 className={styles.cardTitle}>
           <span className={styles.symbol} data-type="telecel" aria-hidden="true">GH₵</span>
-          Telecel sent to boss · Today&apos;s times
+          Telecel sent to boss · Selected date
         </h2>
         <div className={styles.slotGrid}>
           {REMITTANCE_SLOTS.map((slot) => {
@@ -198,7 +200,7 @@ export function ConfirmerTelecelForm({
           inputMode="numeric"
           placeholder="Enter passcode"
         />
-        <SubmitButton pendingLabel="Submitting Telecel report…">Submit Telecel report</SubmitButton>
+        <SubmitButton disabled={!!selectedSlotInfo} pendingLabel="Submitting Telecel report…">{selectedSlotInfo ? "Already submitted" : "Submit Telecel report"}</SubmitButton>
       </section>
     </form>
   );

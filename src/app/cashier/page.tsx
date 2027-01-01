@@ -1,3 +1,5 @@
+import { ReportDatePicker } from "@/components/report-date-picker";
+import { isReportDate } from "@/lib/report-date";
 import { readReportReset } from "@/lib/report-reset";
 import { ReportResetNotice } from "@/components/report-reset-notice";
 import Link from "next/link";
@@ -13,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function CashierQuickPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reset?: string; error?: string; submitted?: string; cashier?: string; device?: string; shift?: string }>;
+  searchParams: Promise<{ date?: string; reset?: string; error?: string; submitted?: string; cashier?: string; device?: string; shift?: string }>;
 }) {
   const params = await searchParams;
   const admin = createAdminClient();
@@ -43,12 +45,13 @@ export default async function CashierQuickPage({
     );
   }
 
-  const today = reset?.day ?? businessToday(company.timezone);
+  const today = businessToday(company.timezone);
+  const selectedDate = reset?.day ?? (isReportDate(params.date) && params.date <= today ? params.date : today);
   const [devicesResult, typesResult, profilesResult, shiftsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
     admin.from("profiles").select("id,full_name,active").eq("company_id", company.id).eq("role", "cashier"),
-    admin.from("device_shifts").select("device_id,period,cashier_id,status").eq("company_id", company.id).eq("business_date", today).eq("status", "finished"),
+    admin.from("device_shifts").select("device_id,period,cashier_id,status,staff_daily_money_reports(id),device_shift_reports(id)").eq("company_id", company.id).eq("business_date", selectedDate),
   ]);
   if (devicesResult.error) throw devicesResult.error;
   if (typesResult.error) throw typesResult.error;
@@ -61,9 +64,19 @@ export default async function CashierQuickPage({
   const nameById = new Map(profiles.map((p) => [p.id, p.full_name]));
   const names = [...new Set(profiles.filter((p) => p.active).map((p) => p.full_name))].sort((a, b) => a.localeCompare(b));
   const submittedBySlot: Record<string, string> = {};
-  for (const row of (shiftsResult.data ?? []) as { device_id: string; period: string; cashier_id: string | null }[]) {
-    if (row.cashier_id) {
-      submittedBySlot[`${row.device_id}:${row.period}`] = nameById.get(row.cashier_id) ?? "Cashier";
+  for (const row of (shiftsResult.data ?? []) as {
+    device_id: string;
+    period: string;
+    cashier_id: string | null;
+    status: string;
+    staff_daily_money_reports: { id: string }[];
+    device_shift_reports: { id: string } | { id: string }[] | null;
+  }[]) {
+    const hasDeviceReport = Array.isArray(row.device_shift_reports)
+      ? row.device_shift_reports.length > 0
+      : !!row.device_shift_reports;
+    if (["finished", "closing_review", "closed"].includes(row.status) || row.staff_daily_money_reports.length || hasDeviceReport) {
+      submittedBySlot[`${row.device_id}:${row.period}`] = nameById.get(row.cashier_id ?? "") ?? "Cashier";
     }
   }
   const formattedDate = new Intl.DateTimeFormat("en-US", {
@@ -72,7 +85,7 @@ export default async function CashierQuickPage({
     day: "numeric",
     year: "numeric",
     timeZone: "UTC",
-  }).format(new Date(`${today}T12:00:00Z`));
+  }).format(new Date(`${selectedDate}T12:00:00Z`));
 
   return (
     <main className={styles.page}>
@@ -97,6 +110,7 @@ export default async function CashierQuickPage({
           </div>
         </section>
 
+        <ReportDatePicker date={selectedDate} today={today} action="/cashier" fixed={!!reset} />
         <ReportResetNotice reset={reset} />
         {params.error && (
           <div className="banner error" role="alert">
@@ -114,9 +128,10 @@ export default async function CashierQuickPage({
           </div>
         ) : (
           <CashierQuickForm
+            key={`${selectedDate}:${reset?.id ?? "normal"}`}
             companyId={company.id}
             reset={reset}
-            today={today}
+            reportDate={selectedDate}
             devices={devices}
             types={types}
             names={names}

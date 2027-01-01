@@ -14,6 +14,8 @@ Linked transfer totals update wherever those transfers are shown. Staff submissi
 
 After clearing, the popup provides **Open resubmission form** and **Copy resubmission link**. Share that link with the staff member when correcting an earlier date. It fixes the form to the cleared date, shift, device, or report times; staff use today's passcode. For today's cleared shift, the normal quick form also accepts a fresh submission.
 
+With migration 049 and the staff date picker, the ordinary quick form also accepts a cleared historical date. See [filling missed reports](backdated-reports.md) for the date picker and duplicate submission rules.
+
 Only an active, entitled company admin can clear their own company's records. The database compares the confirmation version with the current records and refuses a stale popup. Each reset is one transaction, with a retained immutable snapshot in `admin_report_clears` and an `admin.report_cleared` audit event. The snapshot is not included in staff form data. Existing financial mutation guards allow only the exact archived rows to be deleted within that admin's reset transaction.
 
 Verification: `node --test tests/report-clear*.test.mjs` checks staff and company isolation, stale confirmations, full cashier name/amount resets, linked dependencies, confirmer and remittance scopes, same-day and historical resubmission, archive protection, rollback on a failed reset or submission, and successful reset feedback after a cache failure. Run the ordinary lint, type check, test, and build checks before deployment.

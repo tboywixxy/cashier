@@ -1,5 +1,7 @@
 "use server";
 
+import { reportDate, reportDateQuery } from "@/lib/report-date";
+
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -40,6 +42,7 @@ export async function submitConfirmerQuickReport(form: FormData) {
     if (!types.length) throw new InputError("No active money types are configured.");
 
     const today = businessToday(company.timezone);
+    const selectedDate = reportDate(form.get("business_date"), today);
     const dayPadded = today.slice(8, 10);
     const dayShort = String(Number(dayPadded));
     if (rawCode !== dayShort && rawCode !== dayPadded) {
@@ -110,17 +113,18 @@ export async function submitConfirmerQuickReport(form: FormData) {
 
     const submission = await admin.rpc("submit_quick_confirmer_report", {
       p_company: companyId, p_actor: confirmerId, p_period: period,
-      p_lines: reportLines, p_transfers: deviceTransfers, p_clear: resetId,
+      p_lines: reportLines, p_transfers: deviceTransfers, p_clear: resetId, p_date: selectedDate,
     });
     if (submission.error) throw submission.error;
 
     revalidatePath("/dashboard");
     summaryQuery = `submitted=1&confirmer=${encodeURIComponent(resolvedName)}&shift=${encodeURIComponent(period)}`;
+    summaryQuery += `&date=${selectedDate}`;
     if (resetId) summaryQuery += `&reset=${resetId}`;
   } catch (error) {
     const retryReset = String(form.get("reset_id") ?? "");
     const retryQuery = /^[0-9a-f-]{36}$/i.test(retryReset) ? `&reset=${retryReset}` : "";
-    redirect(`/confirmer?error=${encodeURIComponent(errorMessage(error))}${retryQuery}`);
+    redirect(`/confirmer?error=${encodeURIComponent(errorMessage(error))}${retryQuery}${reportDateQuery(form)}`);
   }
   redirect(`/confirmer?${summaryQuery}`);
 }
@@ -151,6 +155,7 @@ export async function submitConfirmerTelecelReport(form: FormData) {
     if (!company) throw new InputError("Company not found.");
 
     const today = businessToday(company.timezone);
+    const selectedDate = reportDate(form.get("business_date"), today);
     const dayPadded = today.slice(8, 10);
     const dayShort = String(Number(dayPadded));
     if (rawCode !== dayShort && rawCode !== dayPadded) {
@@ -196,7 +201,7 @@ export async function submitConfirmerTelecelReport(form: FormData) {
 
     const submission = await admin.rpc("submit_quick_remittance", {
       p_company: companyId, p_actor: confirmerId, p_stage: "telecel",
-      p_slot: rawSlot, p_amount: sentAmount, p_notes: notes, p_clear: resetId,
+      p_slot: rawSlot, p_amount: sentAmount, p_notes: notes, p_clear: resetId, p_date: selectedDate,
     });
     if (submission.error) throw submission.error;
 
@@ -204,11 +209,12 @@ export async function submitConfirmerTelecelReport(form: FormData) {
     revalidatePath("/dashboard/telecel");
     revalidatePath("/confirmer");
     summaryQuery = `tab=telecel&telecel_submitted=1&confirmer=${encodeURIComponent(resolvedName)}&slot=${encodeURIComponent(rawSlot)}`;
+    summaryQuery += `&date=${selectedDate}`;
     if (resetId) summaryQuery += `&reset=${resetId}`;
   } catch (error) {
     const retryReset = String(form.get("reset_id") ?? "");
     const retryQuery = /^[0-9a-f-]{36}$/i.test(retryReset) ? `&reset=${retryReset}` : "";
-    redirect(`/confirmer?tab=telecel&error=${encodeURIComponent(errorMessage(error))}${retryQuery}`);
+    redirect(`/confirmer?tab=telecel&error=${encodeURIComponent(errorMessage(error))}${retryQuery}${reportDateQuery(form)}`);
   }
   redirect(`/confirmer?${summaryQuery}`);
 }

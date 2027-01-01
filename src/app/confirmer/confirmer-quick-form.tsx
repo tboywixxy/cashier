@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ReportResetContext } from "@/lib/report-clear";
+import { reportNameKey } from "@/lib/report-date";
 import { CustomSelect } from "@/components/custom-select";
 import { AmountInput } from "@/components/amount-input";
 import { PasswordInput } from "@/components/password-input";
@@ -34,7 +35,7 @@ function subscribeDraft(callback: () => void) {
 export function ConfirmerQuickForm({
   companyId,
   reset,
-  today,
+  reportDate,
   devices,
   types,
   names,
@@ -44,7 +45,7 @@ export function ConfirmerQuickForm({
 }: {
   companyId: string;
   reset?: ReportResetContext;
-  today: string;
+  reportDate: string;
   devices: { id: string; name: string }[];
   types: { id: string; name: string }[];
   names: string[];
@@ -52,7 +53,7 @@ export function ConfirmerQuickForm({
   submittedNotice?: { confirmer?: string; shift?: string };
   submittedByPeriod: Record<string, string>;
 }) {
-  const storageKey = `confirmer_quick_draft:${companyId}:${today}:${reset?.id ?? "normal"}`;
+  const storageKey = `confirmer_quick_draft:${companyId}:${reportDate}:${reset?.id ?? "normal"}`;
   const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
 
   useEffect(() => {
@@ -126,7 +127,8 @@ export function ConfirmerQuickForm({
     return formatBalanceAmount(decimal(total), typeName);
   }
 
-  const selectedSubmittedBy = draft.period ? submittedByPeriod[draft.period] : undefined;
+  const selectedSubmittedBy = draft.period ? submittedByPeriod[`${reportNameKey(draft.confirmerName)}:${draft.period}`] : undefined;
+  const blocked = !!selectedSubmittedBy;
   const activeBanner = draft.period
     ? selectedSubmittedBy
       ? `Confirmer report submitted for ${selectedSubmittedBy} · ${shiftDisplayLabel(draft.period, true)}.`
@@ -142,11 +144,13 @@ export function ConfirmerQuickForm({
       data-managed-submit
     >
       {activeBanner && (
-        <div className="banner success" role="status">
+        <div className={`banner ${blocked ? "error" : "success"}`} role="status">
           {activeBanner}
+          {blocked && ` Already submitted for ${reportDate}. Ask your admin to clear this report before submitting again.`}
         </div>
       )}
       <input type="hidden" name="company_id" value={companyId} />
+      <input type="hidden" name="business_date" value={reportDate} />
       {reset && <input type="hidden" name="reset_id" value={reset.id} />}
 
       <section className={styles.card} aria-label="Confirmer details">
@@ -261,7 +265,7 @@ export function ConfirmerQuickForm({
           inputMode="numeric"
           placeholder="Enter passcode"
         />
-        <SubmitButton pendingLabel="Submitting report…">Submit report</SubmitButton>
+        <SubmitButton disabled={blocked} pendingLabel="Submitting report…">{blocked ? "Already submitted" : "Submit report"}</SubmitButton>
       </section>
     </form>
   );

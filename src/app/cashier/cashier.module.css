@@ -267,3 +267,16 @@
   .headerCard, .card, .submitCard { padding: 16px; }
   .selectGrid, .amountGrid, .slotGrid { grid-template-columns: 1fr; }
 }
+.datePicker {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 16px;
+}
+
+.datePicker label { font-weight: 600; }
+.datePicker p { margin: 0; font-size: 0.875rem; }
+.datePickerControls { display: flex; flex-wrap: wrap; gap: 10px; }
+.datePickerControls input { min-width: 160px; flex: 1; }
