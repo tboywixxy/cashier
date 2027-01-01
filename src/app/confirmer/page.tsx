@@ -1,4 +1,6 @@
 import { ReportDatePicker } from "@/components/report-date-picker";
+import { VodaSetupNotice } from "@/components/voda-setup-notice";
+import { isMissingVodaRouting } from "@/lib/voda-routing";
 import { reportNameKey, isReportDate } from "@/lib/report-date";
 import { readReportReset } from "@/lib/report-reset";
 import { ReportResetNotice } from "@/components/report-reset-notice";
@@ -62,7 +64,7 @@ export default async function ConfirmerQuickPage({
   const selectedDate = reset?.day ?? (isReportDate(params.date) && params.date <= today ? params.date : today);
   const [devicesResult, typesResult, profilesResult, todayReportsResult, telecelReportsResult] = await Promise.all([
     admin.from("devices").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
-    admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).order("name"),
+    admin.from("balance_types").select("id,name").eq("company_id", company.id).eq("active", true).eq("confirmer_enabled", true).order("name"),
     admin.from("profiles").select("id,full_name,active").eq("company_id", company.id).eq("role", "confirmer"),
     admin.from("staff_daily_money_reports").select("actor_id,period").eq("company_id", company.id).eq("business_date", selectedDate).is("shift_id", null).order("created_at", { ascending: false }),
     admin
@@ -74,7 +76,8 @@ export default async function ConfirmerQuickPage({
       .eq("channel", "telecel"),
   ]);
   if (devicesResult.error) throw devicesResult.error;
-  if (typesResult.error) throw typesResult.error;
+  const routingUnavailable = isMissingVodaRouting(typesResult.error);
+  if (typesResult.error && !routingUnavailable) throw typesResult.error;
   if (profilesResult.error) throw profilesResult.error;
   if (todayReportsResult.error) throw todayReportsResult.error;
   if (telecelReportsResult.error) throw telecelReportsResult.error;
@@ -170,6 +173,8 @@ export default async function ConfirmerQuickPage({
             }
             submittedBySlot={telecelSubmittedBySlot}
           />
+        ) : routingUnavailable ? (
+          <VodaSetupNotice />
         ) : !types.length ? (
           <div className={styles.card}>
             <p className="muted">Ask your admin to add active money types in Settings first.</p>

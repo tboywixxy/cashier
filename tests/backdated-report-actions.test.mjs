@@ -18,6 +18,7 @@ function load(file, dependencies) {
   return loaded.exports;
 }
 const validation = load("src/lib/validation.ts",{});
+const routing = load("src/lib/voda-routing.ts",{"@/lib/validation":validation});
 const dates = load("src/lib/report-date.ts",{"@/lib/validation":validation});
 const remittances = load("src/lib/boss-remittances.ts",{"@/lib/validation":validation});
 const id = n => `49000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
@@ -51,6 +52,7 @@ function fixture(role, actionName, rpcError=null) {
     "next/navigation":{redirect(url){throw Object.assign(new Error("Redirect"),{url});}},
     "@/lib/supabase/admin":{createAdminClient(){return admin;}},
     "@/lib/validation":validation,
+    "@/lib/voda-routing":routing,
     "@/lib/report-date":dates,
     "@/lib/format":{businessToday(){return today;}},
     "@/lib/boss-remittances":remittances,

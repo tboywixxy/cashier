@@ -6,6 +6,8 @@ Admin **Clear all records** and scoped resubmission require migration `202612310
 
 Staff date pickers and duplicate submission checks also require `202701010049_backdated_quick_reports.sql`, applied after migration 048 and before deploying this app version. See [filling missed reports](docs/backdated-reports.md).
 
+Temporary admin Voda entry requires migration `202701010050_admin_voda_to_cashiers.sql` after 049 and before deploying this app version. See [admin Voda entry](docs/admin-voda.md).
+
 **Launch status:** The owner has identified the existing operational workspace as test data. Keep that workspace and its history separate; do not use the reconciliation-only exclusion procedure below to create clean production balances. See [the launch checklist](docs/launch-checklist.md) for the proposed separate production project, ordered migrations through 021, onboarding, verification and rollback gates. Production is not yet ready and no deployment or migration is authorized by this document.
 
 ## Device shift work in progress

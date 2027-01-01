@@ -1,4 +1,6 @@
 import { recordDeviceAllocation } from "@/app/actions";
+import { VodaSetupNotice } from "@/components/voda-setup-notice";
+import { isMissingVodaRouting } from "@/lib/voda-routing";
 import { AllocationRequestId } from "@/components/allocation-request-id";
 import { DashboardTabs } from "@/components/dashboard-tabs";
 import { Badge } from "@/components/ui";
@@ -30,13 +32,14 @@ export async function SimpleConfirmerView({ supabase, actor, company, date, shif
   const requestedShift: ShiftPeriod = shift === "morning" || shift === "night" ? shift : currentShiftPeriod(company.timezone);
   const activeShift: ShiftPeriod = allowedPeriods.includes(requestedShift) ? requestedShift : allowedPeriods[0];
   const [typeResult, staffResult, deviceResult, allocationResult, shiftResult, reportResult] = await Promise.all([
-    supabase.from("balance_types").select("id,name,active").eq("company_id", actor.company_id).order("name"),
+    supabase.from("balance_types").select("id,name,active").eq("company_id", actor.company_id).eq("confirmer_enabled", true).order("name"),
     supabase.from("profiles").select("id,full_name,role,active").eq("company_id", actor.company_id),
     supabase.from("devices").select("id,name,active").eq("company_id", actor.company_id),
     supabase.from("allocations_app").select("id,balance_type_id,amount,created_at,business_date,cashier_id,device_shift_id").eq("created_by", actor.id).eq("business_date", day).order("created_at", { ascending: false }).limit(100),
     supabase.from("device_shifts").select("id,device_id,period,cashier_id").eq("company_id", actor.company_id).eq("business_date", day),
     supabase.rpc("staff_daily_money_summary", { p_date: day, p_shift: null }),
   ]);
+  if (isMissingVodaRouting(typeResult.error)) return <VodaSetupNotice />;
   for (const result of [typeResult, staffResult, deviceResult, allocationResult, shiftResult, reportResult]) if (result.error) throw result.error;
   const types = ((typeResult.data ?? []) as Type[]).filter((type) => type.active);
   const staff = (staffResult.data ?? []) as Person[];

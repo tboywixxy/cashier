@@ -1,6 +1,7 @@
 "use server";
 
 import { reportDate, reportDateQuery } from "@/lib/report-date";
+import { vodaRoutingError } from "@/lib/voda-routing";
 
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
@@ -26,12 +27,12 @@ export async function submitConfirmerQuickReport(form: FormData) {
     const [companyResult, devicesResult, typesResult, confirmersResult] = await Promise.all([
       admin.from("companies").select("id,name,timezone").eq("id", companyId).maybeSingle(),
       admin.from("devices").select("id,name,active").eq("company_id", companyId).eq("active", true).order("name"),
-      admin.from("balance_types").select("id,name").eq("company_id", companyId).eq("active", true).order("name"),
+      admin.from("balance_types").select("id,name").eq("company_id", companyId).eq("active", true).eq("confirmer_enabled", true).order("name"),
       admin.from("profiles").select("id,full_name,active").eq("company_id", companyId).eq("role", "confirmer"),
     ]);
     if (companyResult.error) throw companyResult.error;
     if (devicesResult.error) throw devicesResult.error;
-    if (typesResult.error) throw typesResult.error;
+    if (typesResult.error) throw vodaRoutingError(typesResult.error);
     if (confirmersResult.error) throw confirmersResult.error;
 
     const company = companyResult.data;

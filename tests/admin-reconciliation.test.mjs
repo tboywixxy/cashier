@@ -34,6 +34,18 @@ test("two confirmers sending to one shift are compared to one cashier report", (
   assert.equal(rows.filter((row) => row.stage === "confirmer").length, 2);
 });
 
+test("admin Voda reaches the cashier without creating a phantom confirmer report", () => {
+  const rows = build({
+    allocations: [allocation("a1", "admin", "30"), allocation("a2", "c1", "10")],
+    adminSenderIds: new Set(["admin"]),
+    reports: [report("cashier", "40", "s1")],
+  });
+  assert.equal(rows.some(row => row.stage === "confirmer" && row.personId === "admin"), false);
+  assert.equal(rows.find(row => row.stage === "confirmer").personId, "c1");
+  assert.equal(rows.find(row => row.stage === "cashier").sent, 4000n);
+  assert.equal(rows.find(row => row.stage === "cashier").status, "matched");
+});
+
 test("morning, night, devices and money types never offset each other", () => {
   const rows = build({ fundings: [funding("f1", "c1", "10"), funding("f2", "c1", "10", "night"), funding("f3", "c1", "10", "morning", "voda")], reports: [report("c1", "9"), report("c1", "11", null, "night"), { ...report("c1", "10", null, "morning", "voda"), remaining: "10" }] });
   assert.equal(rows.length, 3);

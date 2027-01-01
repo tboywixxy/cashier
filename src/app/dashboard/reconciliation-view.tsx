@@ -1,10 +1,12 @@
 
 import { businessToday, shiftDisplayLabel } from "@/lib/format";
+import { vodaRoutingError } from "@/lib/voda-routing";
 import { formatBalanceAmount } from "@/lib/amount-format";
 import { cents } from "@/lib/money.mjs";
 import { latestTransferCorrections } from "@/lib/latest-transfer-corrections";
 import { buildReconciliation, decimal, type Comparison, type MoneyType, type Person, type Transfer, type Shift, type MoneyReport, type Wallet } from "@/lib/admin-reconciliation";
 import { AdminReportRow } from "./admin-report-row";
+import { AdminVodaForm } from "./admin-voda-form";
 import { ClearRecordsButton } from "@/components/clear-records-button";
 import type { ReportClearTarget } from "@/lib/report-clear";
 import type { Actor } from "@/lib/auth";
@@ -19,7 +21,7 @@ async function readAll<T>(read: (start: number, end: number) => PromiseLike<Page
   const rows: T[] = [];
   for (;;) {
     const result = await read(rows.length, rows.length + 499);
-    if (result.error) throw result.error;
+    if (result.error) throw vodaRoutingError(result.error, true);
     rows.push(...(result.data ?? []));
     if (!result.data?.length) return rows;
   }
@@ -33,7 +35,7 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
   const day = validDay(date) ? date! : businessToday(company.timezone);
   const period = shift === "morning" || shift === "night" ? shift : "all";
   const [types, people, fundings, allocations, shifts, reports, wallets, devices, acceptedResult, struckResult] = await Promise.all([
-    readAll<MoneyType>((a, b) => supabase.from("balance_types").select("id,name,active").eq("company_id", actor.company_id).order("id").range(a, b)),
+    readAll<MoneyType>((a, b) => supabase.from("balance_types").select("id,name,active,confirmer_enabled").eq("company_id", actor.company_id).order("id").range(a, b)),
     readAll<Person>((a, b) => supabase.from("profiles").select("id,full_name,role,active").eq("company_id", actor.company_id).order("id").range(a, b)),
     readAll<Transfer>((a, b) => supabase.from("fundings_app").select("id,confirmer_id,balance_type_id,amount,period,created_by,created_at,business_date,reference,notes").eq("company_id", actor.company_id).eq("business_date", day).order("id").range(a, b)),
     readAll<Transfer>((a, b) => supabase.from("allocations_app").select("id,cashier_id,device_shift_id,balance_type_id,amount,created_by,created_at,business_date,reference,notes").eq("company_id", actor.company_id).eq("business_date", day).order("id").range(a, b)),
@@ -62,7 +64,8 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
       if (event.excluded) excluded.add(event.target_id);
     }
   }
-  const rows = buildReconciliation({ fundings, allocations, shifts, reports, wallets, corrections, excluded })
+  const adminSenderIds = new Set(people.filter(person => person.role === "company_admin").map(person => person.id));
+  const rows = buildReconciliation({ fundings, allocations, shifts, reports, wallets, corrections, excluded, adminSenderIds })
     .filter((row) => period === "all" || row.period === period || row.period === "unknown");
   const personName = (id: string) => id === "unclaimed" ? "Name" : (people.find((person) => person.id === id)?.full_name ?? "Unknown team member");
   const typeName = (id: string) => types.find((type) => type.id === id)?.name ?? "Unknown money type";
@@ -89,6 +92,8 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
     : showToolbar
       ? `/dashboard/reconciliation?date=${day}&shift=${period}`
       : `/dashboard?shift=${period === "all" ? "morning" : period}&date=${day}`;
+  const selectedDevice = devices.find(device => device.id === deviceId);
+  const selectedShift = shifts.find(item => item.device_id === deviceId && item.period === period);
   function comparisonTable(stage: Comparison["stage"]) {
     const entries = sorted.filter((row) => row.stage === stage);
     const clearTargets = new Map<string, ReportClearTarget>();
@@ -171,6 +176,12 @@ export async function ReconciliationView({ supabase, actor, company, date, shift
       <label>Shift<select name="shift" defaultValue={period}><option value="all">All shifts</option><option value="morning">Morning (8am–5pm)</option><option value="night">Night (5pm–8am)</option></select></label>
       <button className="btn secondary">View</button>
     </form></div>}
+    {selectedDevice && period !== "all" && stage === "cashier" && types.filter(type => type.active && type.confirmer_enabled === false).map(type => {
+      const total = allocations.filter(entry => entry.device_shift_id === selectedShift?.id && entry.balance_type_id === type.id && adminSenderIds.has(entry.created_by) && !excluded.has(entry.id))
+        .reduce((sum, entry) => sum + cents(corrections.get(entry.id) ?? entry.amount), BigInt(0));
+      return <AdminVodaForm key={`${day}:${period}:${selectedDevice.id}:${type.id}`} day={day} period={period} deviceId={selectedDevice.id} deviceName={selectedDevice.name}
+        typeId={type.id} typeName={type.name} total={decimal(total)} enabled={day <= businessToday(company.timezone)} />;
+    })}
     {(!stage || stage === "confirmer") && comparisonTable("confirmer")}
     {(!stage || stage === "cashier") && comparisonTable("cashier")}
     <p className={"span12 " + styles.note}>{stage === "cashier"

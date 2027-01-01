@@ -1,4 +1,12 @@
 .page { gap: 22px; }
+.vodaPanel { padding: 18px; border: 1px solid #dce3df; border-radius: 10px; background: #fff; }
+.vodaPanel h2 { margin: 0 0 6px; font-size: 17px; }
+.vodaPanel p { margin: 0 0 14px; font-size: 13px; color: #69756f; }
+.vodaPanel p[role] { margin: 14px 0 0; }
+.vodaForm { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.vodaAmountField { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.vodaAmountField label { margin: 0; white-space: nowrap; }
+.vodaAmountField input:not([type="hidden"]) { width: 200px; min-width: 80px; flex: 1 1 160px; }
 .sheet { min-width: 0; }
 .sheet h2 { margin: 0 0 10px; font-size: 17px; font-weight: 650; }
 .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid #dce3df; border-radius: 5px; }

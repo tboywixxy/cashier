@@ -1,6 +1,6 @@
 import { cents } from "./money.mjs";
 
-export type MoneyType = { id: string; name: string; active: boolean };
+export type MoneyType = { id: string; name: string; active: boolean; confirmer_enabled?: boolean };
 export type Person = { id: string; full_name: string; role: string; active: boolean };
 export type Transfer = {
   id: string; balance_type_id: string; amount: string; created_by: string;
@@ -21,6 +21,7 @@ export type Comparison = {
 export type ReconciliationInput = {
   fundings: Transfer[]; allocations: Transfer[]; shifts: Shift[]; reports: MoneyReport[];
   wallets: Wallet[]; corrections: Map<string, string>; excluded: Set<string>;
+  adminSenderIds?: Set<string>;
 };
 
 export function decimal(value: bigint): string {
@@ -57,9 +58,11 @@ export function buildReconciliation(input: ReconciliationInput): Comparison[] {
   for (const allocation of allocations) {
     const shift = shiftMap.get(allocation.device_shift_id ?? "");
     const period = shift?.period ?? "unknown";
-    const sender = row("confirmer", allocation.created_by, period, allocation.balance_type_id);
-    sender.outgoing.push(allocation);
-    if (excluded.has(allocation.id)) sender.issues.push("Outgoing records include an exclusion; review the reported balance.");
+    if (!input.adminSenderIds?.has(allocation.created_by)) {
+      const sender = row("confirmer", allocation.created_by, period, allocation.balance_type_id);
+      sender.outgoing.push(allocation);
+      if (excluded.has(allocation.id)) sender.issues.push("Outgoing records include an exclusion; review the reported balance.");
+    }
     const recipientId = shift?.cashier_id ?? allocation.cashier_id ?? "unclaimed";
     const recipient = row("cashier", recipientId, period, allocation.balance_type_id, shift, allocation.device_shift_id ?? "unassigned");
     addTransfer(recipient, allocation);
